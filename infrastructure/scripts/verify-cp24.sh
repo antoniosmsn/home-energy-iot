@@ -49,6 +49,10 @@ sed -e "s|^SQL_SA_PASSWORD=.*|SQL_SA_PASSWORD=$sa|" -e "s|^SQL_PASSWORD=.*|SQL_P
 bash infrastructure/certs/generate-dev-certs.sh >/dev/null 2>&1
 CA="$DIR/repo/infrastructure/certs/out/ca.crt"
 BASE="https://localhost:$HTTPS_PORT"
+# curl de Windows (Schannel) exige consultar la revocación y la CA local no publica CRL: se omite solo esa consulta;
+# la cadena se sigue validando contra la CA.
+TLS=(--cacert "$CA")
+if curl -V | grep -qi schannel; then TLS+=(--ssl-no-revoke); fi
 
 echo "3. docker compose up --build --wait"
 dc up -d --build --wait --wait-timeout 600 >/dev/null 2>&1 || { dc ps; dc logs --tail 40 backend; falla "el stack no quedó sano"; exit 1; }
@@ -57,7 +61,7 @@ ok "cinco servicios arriba: $(dc ps --services | sort | tr '\n' ' ')"
 sql() { dc exec -T sqlserver /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$sa" -d HomeEnergy -h -1 -W -b -Q "SET NOCOUNT ON; $1" | tr -d '\r' | head -1; }
 comprobar() {
   echo "4. Comprobaciones ($1)"
-  salud=$(curl -fsS --cacert "$CA" "$BASE/api/v1/health" || true)
+  salud=$(curl -fsS "${TLS[@]}" "$BASE/api/v1/health" || true)
   if [[ $salud == *'"sql":"ok"'* && $salud == *'"mqtt":"conectado"'* ]]; then ok "health por HTTPS validado con la CA: $salud"; else falla "health: $salud"; fi
   scripts=$(ls database/migrations/*.sql | wc -l | tr -d ' ')
   filas=$(sql "SELECT COUNT(*) FROM dbo.SchemaVersion")
@@ -66,11 +70,11 @@ comprobar() {
   if [[ $broker == TLSv1.* ]]; then ok "broker MQTT con TLS validado por la CA ($broker)"; else falla "TLS del broker: $broker"; fi
   publicados=$(docker ps --filter "label=com.docker.compose.project=$PROYECTO" --format '{{.Label "com.docker.compose.service"}} {{.Ports}}' | grep -- '->' | awk '{print $1}' | sort -u | tr '\n' ' ')
   if [ "$publicados" = "frontend " ]; then ok "solo frontend publica puertos"; else falla "servicios con puertos publicados: $publicados"; fi
-  profunda=$(curl -sS --cacert "$CA" -o /dev/null -w '%{http_code} %{content_type}' "$BASE/devices/3")
+  profunda=$(curl -sS "${TLS[@]}" -o /dev/null -w '%{http_code} %{content_type}' "$BASE/devices/3" || true)
   if [[ $profunda == "200 text/html"* ]]; then ok "ruta profunda de Angular → index.html ($profunda)"; else falla "ruta profunda: $profunda"; fi
-  api404=$(curl -sS --cacert "$CA" -o /dev/null -w '%{http_code} %{content_type}' "$BASE/api/v1/no-existe")
+  api404=$(curl -sS "${TLS[@]}" -o /dev/null -w '%{http_code} %{content_type}' "$BASE/api/v1/no-existe" || true)
   if [[ $api404 == 404* && $api404 != *text/html* ]]; then ok "API inexistente → 404 del backend ($api404)"; else falla "API inexistente: $api404"; fi
-  redir=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "http://localhost:$HTTP_PORT/devices")
+  redir=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "http://localhost:$HTTP_PORT/devices" || true)
   if [ "$redir" = "301 $BASE/devices" ]; then ok "HTTP solo redirige a HTTPS ($redir)"; else falla "redirección HTTP: $redir"; fi
 }
 
