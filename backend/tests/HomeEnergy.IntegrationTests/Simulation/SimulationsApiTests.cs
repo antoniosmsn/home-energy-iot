@@ -83,6 +83,20 @@ public sealed class SimulationsApiTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task Los_instantes_se_serializan_en_UTC_con_Z()
+    {
+        var (api, http, _, d) = await PreparaAsync();
+        await using var _ = api;
+        var s = (await (await CrearAsync(http, d)).Content.ReadFromJsonAsync<Simulacion>(JsonSerializerOptions.Web, Ct))!;
+
+        var json = await http.GetStringAsync($"/api/v1/simulations/{s.Id}", Ct);
+
+        using var doc = JsonDocument.Parse(json);
+        Assert.Equal("2026-12-07T06:00:00Z", doc.RootElement.GetProperty("inicioVirtualUtc").GetString());
+        Assert.EndsWith("Z", doc.RootElement.GetProperty("instanteRealUtc").GetString());
+    }
+
+    [Fact]
     public async Task Segunda_sesion_activa_409()
     {
         var (api, http, _, d) = await PreparaAsync();

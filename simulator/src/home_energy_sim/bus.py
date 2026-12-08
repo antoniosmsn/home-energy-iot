@@ -41,6 +41,8 @@ class MqttBus:
         self._host, self._port = host, port
         self._loop, self._eventos = loop, eventos
         self._sin_confirmar: set[int] = set()
+        # Confirmaciones que llegaron antes de registrar su mid (el PUBACK puede ganarle a publish_json).
+        self._confirmados_antes: set[int] = set()
         self._lock = threading.Lock()
         self._client = mqtt.Client(
             mqtt.CallbackAPIVersion.VERSION2,
@@ -86,10 +88,15 @@ class MqttBus:
 
     def publish_json(self, topic: str, payload: dict, qos: int = 1, retain: bool = False) -> None:
         """Publica; sin conexión, paho encola el mensaje QoS 1 y lo envía al reconectar."""
+        # paho llama a on_publish con su mutex de salida tomado y publish() necesita ese mutex: llamar a publish() con
+        # self._lock tomado interbloquea ambos hilos cuando la ventana de mensajes en vuelo se llena.
+        info = self._client.publish(topic, json.dumps(payload, separators=(",", ":")), qos=qos, retain=retain)
+        if info.rc != mqtt.MQTT_ERR_SUCCESS and info.rc != mqtt.MQTT_ERR_NO_CONN:
+            log.warning("No se pudo encolar la publicación en %s (%s)", topic, mqtt.error_string(info.rc))
+            return
         with self._lock:
-            info = self._client.publish(topic, json.dumps(payload, separators=(",", ":")), qos=qos, retain=retain)
-            if info.rc != mqtt.MQTT_ERR_SUCCESS and info.rc != mqtt.MQTT_ERR_NO_CONN:
-                log.warning("No se pudo encolar la publicación en %s (%s)", topic, mqtt.error_string(info.rc))
+            if info.mid in self._confirmados_antes:
+                self._confirmados_antes.discard(info.mid)
             elif qos > 0:
                 self._sin_confirmar.add(info.mid)
 
@@ -106,7 +113,10 @@ class MqttBus:
 
     def _on_publish(self, client, userdata, mid, reason_code, properties) -> None:
         with self._lock:
-            self._sin_confirmar.discard(mid)
+            if mid in self._sin_confirmar:
+                self._sin_confirmar.discard(mid)
+            else:
+                self._confirmados_antes.add(mid)
 
     def _on_connect(self, client, userdata, flags, reason_code, properties) -> None:
         if reason_code.is_failure:

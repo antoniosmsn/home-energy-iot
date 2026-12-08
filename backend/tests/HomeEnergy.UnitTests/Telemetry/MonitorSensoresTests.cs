@@ -26,6 +26,18 @@ public sealed class MonitorSensoresTests
             notifier.Estados);
     }
 
+    [Fact]
+    public async Task El_desde_que_vuelve_de_SQL_sin_zona_se_avisa_como_UTC()
+    {
+        var sinZona = DateTime.SpecifyKind(Ahora.UtcDateTime, DateTimeKind.Unspecified);
+        var notifier = new FakeNotifier();
+        var monitor = new MonitorSensores(new FakeEstadoSensorRepository([new CambioEstadoSensor(1, 7, null, 3, sinZona)]), notifier, new FakeTimeProvider(Ahora));
+
+        await monitor.EjecutarAsync(CancellationToken.None);
+
+        Assert.Equal(DateTimeKind.Utc, notifier.Estados.Single().Item3.DesdeUtc.Kind);
+    }
+
     private sealed class FakeEstadoSensorRepository(IReadOnlyList<CambioEstadoSensor> cambios) : IEstadoSensorRepository
     {
         public (DateTime, int)? Llamada { get; private set; }

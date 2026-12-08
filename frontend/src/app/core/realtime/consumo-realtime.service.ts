@@ -1,37 +1,86 @@
 import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
-import { HubConnection, HubConnectionBuilder, LogLevel } from '@microsoft/signalr';
+import { HubConnection, HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr';
+import { Subject } from 'rxjs';
+import { ConsumoApi, ResumenActual } from '../api/consumo.api';
 import { AuthService } from '../auth/auth.service';
+import { CacheLecturaService, Lectura } from '../offline/cache-lectura.service';
 
-/** Evento `ConsumptionUpdated` del hub `/hubs/energy` (payload ConsumoActualizadoEvento del backend). */
+/** Evento `ConsumptionUpdated` (ConsumoActualizadoEvento); `contexto` es `normal` o `sim:{sesión}`. */
 export interface ConsumoActualizado {
   dispositivoId: number;
   potenciaW: number;
+  consumoHoyKWh: number;
   actualizadoUtc: string;
   contexto: string;
+}
+
+/** Evento `SensorStatusChanged` (EstadoSensorEvento); un estado con `desdeUtc` anterior al vigente se descarta. */
+export interface EstadoSensorCambiado {
+  dispositivoId: number;
+  estadoSensor: string;
+  revision: number;
+  contexto: string;
+  desdeUtc: string;
+}
+
+/** Evento `SimulationStatusChanged` (EstadoSimulacionEvento), solo para el grupo de la sesión. */
+export interface EstadoSimulacionCambiado {
+  id: string;
+  estado: string;
+  velocidadEfectiva: number | null;
+  instanteVirtualUtc: string | null;
+  ultimoTickConfirmado: number | null;
+  instanteRealUtc: string;
 }
 
 export type EstadoConexion = 'conectando' | 'conectado' | 'desconectado';
 
 const REINTENTO_MS = 5000;
+const NORMAL = 'normal';
+
+type Evento = { tipo: 'consumo'; e: ConsumoActualizado } | { tipo: 'sensor'; e: EstadoSensorCambiado };
 
 /**
- * Conexión SignalR de la PWA (RF-15). El hub exige el JWT de la sesión (`accessTokenFactory`); el grupo del hogar lo
- * decide el servidor. `withAutomaticReconnect` cubre caídas después de conectar; si un intento falla se reintenta cada
- * 5 s. Al terminar la sesión se detiene y se borran las lecturas, que pertenecen a la cuenta.
+ * Conexión SignalR de la PWA (RF-15). El hub exige el JWT de la sesión; el grupo del hogar lo decide el servidor.
+ * Cada vez que conecta (o no logra conectar) consulta primero el resumen REST y recién después aplica los eventos que
+ * llegaron mientras tanto, para no perder ni retroceder estados (los avisos del hub son de mejor esfuerzo). Si el resumen
+ * no llega usa la copia guardada de la cuenta (RF-27). Al terminar la sesión se detiene y olvida todo.
  */
 @Injectable({ providedIn: 'root' })
 export class ConsumoRealtimeService implements OnDestroy {
   private readonly auth = inject(AuthService);
+  private readonly api = inject(ConsumoApi);
+  private readonly cache = inject(CacheLecturaService);
+
   readonly ultimoEvento = signal<ConsumoActualizado | null>(null);
   readonly estado = signal<EstadoConexion>('conectando');
+  /** Resumen REST más reciente (o la copia guardada si no se pudo consultar). */
+  readonly resumen = signal<Lectura<ResumenActual> | null>(null);
   private readonly porDispositivo = signal<ReadonlyMap<number, ConsumoActualizado>>(new Map());
-  /** Última lectura de cada dispositivo del hogar, ordenadas por dispositivo. */
-  readonly lecturas = computed(() => [...this.porDispositivo().values()].sort((a, b) => a.dispositivoId - b.dispositivoId));
+  private readonly porDispositivoSim = signal<ReadonlyMap<number, ConsumoActualizado>>(new Map());
+  private readonly sensores = signal<ReadonlyMap<number, { estado: string; desde: number }>>(new Map());
+  /** Última lectura de cada dispositivo del hogar (contexto normal), ordenadas por dispositivo. */
+  readonly lecturas = computed(() => ordenar(this.porDispositivo()));
+  /** Lecturas de la demostración a la que se unió esta conexión. */
+  readonly lecturasSimulacion = computed(() => ordenar(this.porDispositivoSim()));
+  /** Estado vigente del sensor de cada dispositivo según el hub o el último resumen. */
+  readonly estadosSensor = computed(() => new Map([...this.sensores()].map(([id, s]) => [id, s.estado])) as ReadonlyMap<number, string>);
+  private readonly simulacion = new Subject<EstadoSimulacionCambiado>();
+  readonly estadosSimulacion$ = this.simulacion.asObservable();
 
   private connection?: HubConnection;
   private activo = false;
   private reintento?: ReturnType<typeof setTimeout>;
+  private sesionUnida: string | null = null;
+  private pendientes: Evento[] | null = null;
+  private generacion = 0;
+  /** Solo la sincronización más reciente aplica su resumen: una respuesta vieja que llega tarde se descarta. */
+  private secuencia = 0;
   private readonly suscripcion = this.auth.salida$.subscribe(() => void this.detener());
+  /** Al volver la red del navegador se repone el resumen aunque el hub no haya llegado a caerse. */
+  private readonly alVolver = () => {
+    if (this.activo) void this.sincronizar();
+  };
 
   /** El servidor rechazó o cerró la conexión: si la sesión fue revocada, la renovación lo confirma y la termina. */
   private verificarSesion(): void {
@@ -41,6 +90,7 @@ export class ConsumoRealtimeService implements OnDestroy {
   async start(): Promise<void> {
     if (this.activo) return;
     this.activo = true;
+    window.addEventListener('online', this.alVolver);
     this.connection = this.crearConexion();
     await this.conectar();
   }
@@ -48,26 +98,121 @@ export class ConsumoRealtimeService implements OnDestroy {
   /** Detiene la conexión y olvida las lecturas (cambio o cierre de sesión). */
   async detener(): Promise<void> {
     this.activo = false;
+    window.removeEventListener('online', this.alVolver);
+    this.generacion++;
     clearTimeout(this.reintento);
     const c = this.connection;
     this.connection = undefined;
+    this.sesionUnida = null;
+    this.pendientes = null;
     this.porDispositivo.set(new Map());
+    this.porDispositivoSim.set(new Map());
+    this.sensores.set(new Map());
+    this.resumen.set(null);
     this.ultimoEvento.set(null);
     this.estado.set('conectando');
     await c?.stop();
   }
 
-  /** Registra un evento; una lectura más antigua que la vigente del mismo dispositivo se ignora. */
+  /**
+   * Consulta el resumen REST y lo toma como base; los eventos que llegan mientras tanto se aplican después. Un
+   * dispositivo que el resumen no trae (eliminado) pierde su lectura.
+   */
+  async sincronizar(): Promise<void> {
+    const gen = this.generacion;
+    const n = ++this.secuencia;
+    this.pendientes ??= [];
+    let r: Lectura<ResumenActual> | null = null;
+    try {
+      r = await this.cache.consultar('resumen', () => this.api.actual());
+    } catch {
+      /* sin resumen ni copia: quedan los eventos */
+    }
+    if (gen !== this.generacion || n !== this.secuencia) return;
+    if (r) {
+      this.resumen.set(r);
+      const ids = new Set(r.valor.dispositivos.map((d) => d.id));
+      const lecturas = new Map([...this.porDispositivo()].filter(([id]) => ids.has(id)));
+      const sensores = new Map([...this.sensores()].filter(([id]) => ids.has(id)));
+      for (const d of r.valor.dispositivos) {
+        if (d.ultimaLecturaUtc && d.potenciaW !== null && !masNueva(lecturas.get(d.id), d.ultimaLecturaUtc))
+          lecturas.set(d.id, { dispositivoId: d.id, potenciaW: d.potenciaW, consumoHoyKWh: d.consumoHoyKWh, actualizadoUtc: d.ultimaLecturaUtc, contexto: NORMAL });
+        // El resumen no trae desde cuándo: cualquier aviso posterior del hub lo reemplaza.
+        if (!r.guardada || !sensores.has(d.id)) sensores.set(d.id, { estado: d.estadoSensor, desde: 0 });
+      }
+      this.porDispositivo.set(lecturas);
+      this.sensores.set(sensores);
+    }
+    const eventos = this.pendientes ?? [];
+    this.pendientes = null;
+    for (const ev of eventos) this.aplicar(ev);
+  }
+
+  /** Entrada del hub para `ConsumptionUpdated`; durante una sincronización queda en espera. */
+  recibirConsumo(e: ConsumoActualizado): void {
+    this.encolarOAplicar({ tipo: 'consumo', e });
+  }
+
+  /** Entrada del hub para `SensorStatusChanged`. */
+  recibirEstadoSensor(e: EstadoSensorCambiado): void {
+    this.encolarOAplicar({ tipo: 'sensor', e });
+  }
+
+  /** Registra una lectura; una más antigua que la vigente del mismo dispositivo se ignora. */
   registrar(evento: ConsumoActualizado): void {
-    const vigente = this.porDispositivo().get(evento.dispositivoId);
-    if (vigente && Date.parse(vigente.actualizadoUtc) > Date.parse(evento.actualizadoUtc)) return;
-    this.porDispositivo.update((m) => new Map(m).set(evento.dispositivoId, evento));
-    this.ultimoEvento.set(evento);
+    const destino = evento.contexto === NORMAL ? this.porDispositivo : this.porDispositivoSim;
+    if (evento.contexto !== NORMAL && this.sesionUnida && evento.contexto !== `sim:${this.sesionUnida}`) return;
+    if (masNueva(destino().get(evento.dispositivoId), evento.actualizadoUtc)) return;
+    destino.update((m) => new Map(m).set(evento.dispositivoId, evento));
+    if (evento.contexto === NORMAL) this.ultimoEvento.set(evento);
+  }
+
+  /** Recibe los eventos de una demostración del hogar; se repite al reconectar porque el servidor olvida los grupos. */
+  async unirseSimulacion(id: string): Promise<void> {
+    if (this.sesionUnida === id) return;
+    if (this.sesionUnida) await this.salirSimulacion(this.sesionUnida);
+    this.sesionUnida = id;
+    this.porDispositivoSim.set(new Map());
+    await this.invocar('UnirseSimulacion', id);
+  }
+
+  async salirSimulacion(id: string): Promise<void> {
+    if (this.sesionUnida !== id) return;
+    this.sesionUnida = null;
+    this.porDispositivoSim.set(new Map());
+    await this.invocar('SalirSimulacion', id);
   }
 
   ngOnDestroy(): void {
     this.suscripcion.unsubscribe();
     void this.detener();
+  }
+
+  private encolarOAplicar(ev: Evento): void {
+    if (this.pendientes) this.pendientes.push(ev);
+    else this.aplicar(ev);
+  }
+
+  private aplicar(ev: Evento): void {
+    if (ev.tipo === 'consumo') {
+      this.registrar(ev.e);
+      return;
+    }
+    if (ev.e.contexto !== NORMAL) return;
+    const desde = Date.parse(ev.e.desdeUtc);
+    const vigente = this.sensores().get(ev.e.dispositivoId);
+    if (vigente && vigente.desde > desde) return;
+    this.sensores.update((m) => new Map(m).set(ev.e.dispositivoId, { estado: ev.e.estadoSensor, desde }));
+  }
+
+  private async invocar(metodo: string, id: string): Promise<void> {
+    const c = this.connection;
+    if (c?.state !== HubConnectionState.Connected) return;
+    try {
+      await c.invoke(metodo, id);
+    } catch {
+      /* la sesión ya no existe o la conexión cayó: al reconectar se repite */
+    }
   }
 
   private async conectar(): Promise<void> {
@@ -76,13 +221,23 @@ export class ConsumoRealtimeService implements OnDestroy {
     this.estado.set('conectando');
     try {
       await c.start();
-      if (c === this.connection) this.estado.set('conectado');
+      if (c !== this.connection) return;
+      this.estado.set('conectado');
+      await this.alReconectar();
     } catch (e) {
       if (c !== this.connection) return;
       this.estado.set('desconectado');
       if ((e as { statusCode?: number }).statusCode === 401) this.verificarSesion();
+      // Sin hub igual se muestra el resumen o la copia guardada.
+      if (!this.resumen()) await this.sincronizar();
       this.programarReintento();
     }
+  }
+
+  private async alReconectar(): Promise<void> {
+    const sesion = this.sesionUnida;
+    if (sesion) await this.connection?.invoke('UnirseSimulacion', sesion).catch(() => undefined);
+    await this.sincronizar();
   }
 
   private crearConexion(): HubConnection {
@@ -91,14 +246,19 @@ export class ConsumoRealtimeService implements OnDestroy {
       .withAutomaticReconnect()
       .configureLogging(LogLevel.Warning)
       .build();
-    connection.on('ConsumptionUpdated', (evento: ConsumoActualizado) => {
-      // Un evento tardío de la conexión de la cuenta anterior no se mezcla con la nueva.
-      if (connection === this.connection) this.registrar(evento);
+    // Un evento tardío de la conexión de la cuenta anterior no se mezcla con la nueva.
+    const propia = () => connection === this.connection;
+    connection.on('ConsumptionUpdated', (e: ConsumoActualizado) => propia() && this.recibirConsumo(e));
+    connection.on('SensorStatusChanged', (e: EstadoSensorCambiado) => propia() && this.recibirEstadoSensor(e));
+    connection.on('SimulationStatusChanged', (e: EstadoSimulacionCambiado) => propia() && this.simulacion.next(e));
+    connection.onreconnecting(() => propia() && this.estado.set('conectando'));
+    connection.onreconnected(() => {
+      if (!propia()) return;
+      this.estado.set('conectado');
+      void this.alReconectar();
     });
-    connection.onreconnecting(() => connection === this.connection && this.estado.set('conectando'));
-    connection.onreconnected(() => connection === this.connection && this.estado.set('conectado'));
     connection.onclose(() => {
-      if (connection !== this.connection) return;
+      if (!propia()) return;
       this.estado.set('desconectado');
       this.verificarSesion();
       this.programarReintento();
@@ -111,4 +271,13 @@ export class ConsumoRealtimeService implements OnDestroy {
     clearTimeout(this.reintento);
     this.reintento = setTimeout(() => void this.conectar(), REINTENTO_MS);
   }
+}
+
+function ordenar(m: ReadonlyMap<number, ConsumoActualizado>): ConsumoActualizado[] {
+  return [...m.values()].sort((a, b) => a.dispositivoId - b.dispositivoId);
+}
+
+/** La lectura vigente es posterior al instante dado (el nuevo dato retrocedería). */
+function masNueva(vigente: ConsumoActualizado | undefined, instante: string): boolean {
+  return !!vigente && Date.parse(vigente.actualizadoUtc) > Date.parse(instante);
 }

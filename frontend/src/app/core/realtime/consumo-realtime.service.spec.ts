@@ -8,9 +8,9 @@ describe('ConsumoRealtimeService', () => {
   it('acumula la última lectura de cada dispositivo, ordenadas por dispositivo', () => {
     const s = TestBed.inject(ConsumoRealtimeService);
 
-    s.registrar({ dispositivoId: 2, potenciaW: 50, actualizadoUtc: '2026-12-07T18:00:00Z', contexto: 'normal' });
-    s.registrar({ dispositivoId: 1, potenciaW: 100, actualizadoUtc: '2026-12-07T18:00:00Z', contexto: 'normal' });
-    s.registrar({ dispositivoId: 2, potenciaW: 75, actualizadoUtc: '2026-12-07T18:00:05Z', contexto: 'normal' });
+    s.registrar({ dispositivoId: 2, potenciaW: 50, consumoHoyKWh: 0, actualizadoUtc: '2026-12-07T18:00:00Z', contexto: 'normal' });
+    s.registrar({ dispositivoId: 1, potenciaW: 100, consumoHoyKWh: 0, actualizadoUtc: '2026-12-07T18:00:00Z', contexto: 'normal' });
+    s.registrar({ dispositivoId: 2, potenciaW: 75, consumoHoyKWh: 0, actualizadoUtc: '2026-12-07T18:00:05Z', contexto: 'normal' });
 
     expect(s.lecturas().map((l) => [l.dispositivoId, l.potenciaW])).toEqual([
       [1, 100],
@@ -22,8 +22,8 @@ describe('ConsumoRealtimeService', () => {
   it('ignora una lectura más antigua que la que ya tiene el dispositivo', () => {
     const s = TestBed.inject(ConsumoRealtimeService);
 
-    s.registrar({ dispositivoId: 1, potenciaW: 100, actualizadoUtc: '2026-12-07T18:00:05Z', contexto: 'normal' });
-    s.registrar({ dispositivoId: 1, potenciaW: 1, actualizadoUtc: '2026-12-07T18:00:00Z', contexto: 'normal' });
+    s.registrar({ dispositivoId: 1, potenciaW: 100, consumoHoyKWh: 0, actualizadoUtc: '2026-12-07T18:00:05Z', contexto: 'normal' });
+    s.registrar({ dispositivoId: 1, potenciaW: 1, consumoHoyKWh: 0, actualizadoUtc: '2026-12-07T18:00:00Z', contexto: 'normal' });
 
     expect(s.lecturas()[0].potenciaW).toBe(100);
   });
@@ -35,12 +35,104 @@ describe('ConsumoRealtimeService al terminar la sesión', () => {
     const s = TestBed.inject(ConsumoRealtimeService);
     const auth = TestBed.inject(AuthService);
     auth.establecer({ accessToken: 't', expiresUtc: new Date(Date.now() + 600_000).toISOString(), rol: 'UsuarioHogar', hogarId: 1 });
-    s.registrar({ dispositivoId: 1, potenciaW: 100, actualizadoUtc: '2026-12-07T18:00:05Z', contexto: 'normal' });
+    s.registrar({ dispositivoId: 1, potenciaW: 100, consumoHoyKWh: 0, actualizadoUtc: '2026-12-07T18:00:05Z', contexto: 'normal' });
 
     auth.terminar();
     await Promise.resolve();
 
     expect(s.lecturas()).toEqual([]);
     expect(s.ultimoEvento()).toBeNull();
+  });
+});
+
+describe('ConsumoRealtimeService al reconectar (RF-15, RF-27)', () => {
+  const resumen = (potenciaW: number | null, ultimaLecturaUtc: string | null, estadoSensor = 'activo') => ({
+    actualizadoUtc: '2026-12-07T18:00:10Z',
+    totalPotenciaW: potenciaW ?? 0,
+    parcial: potenciaW === null,
+    dispositivos: [{ id: 1, nombre: 'Refri', potenciaW, consumoHoyKWh: 1.5, estadoSensor, estadoConfirmado: true, ultimaLecturaUtc }],
+  });
+
+  async function servicio(actual: () => Promise<unknown>) {
+    const { ConsumoApi } = await import('../api/consumo.api');
+    TestBed.overrideProvider(ConsumoApi, { useValue: { actual } });
+    return TestBed.inject(ConsumoRealtimeService);
+  }
+
+  it('aplica el resumen REST antes que los eventos recibidos mientras se consultaba, sin retroceder', async () => {
+    let responder!: (r: unknown) => void;
+    const s = await servicio(() => new Promise((r) => (responder = r)));
+
+    const sincronizando = s.sincronizar();
+    s.recibirConsumo({ dispositivoId: 1, potenciaW: 1, consumoHoyKWh: 1, actualizadoUtc: '2026-12-07T18:00:00Z', contexto: 'normal' });
+    s.recibirConsumo({ dispositivoId: 2, potenciaW: 60, consumoHoyKWh: 0.2, actualizadoUtc: '2026-12-07T18:00:12Z', contexto: 'normal' });
+    expect(s.lecturas()).toEqual([]);
+    responder(resumen(120, '2026-12-07T18:00:05Z'));
+    await sincronizando;
+
+    expect(s.lecturas().map((l) => [l.dispositivoId, l.potenciaW])).toEqual([
+      [1, 120],
+      [2, 60],
+    ]);
+    expect(s.resumen()?.valor.dispositivos[0].nombre).toBe('Refri');
+  });
+
+  it('un dispositivo que el resumen no trae (eliminado) deja de tener lectura', async () => {
+    const s = await servicio(() => Promise.resolve({ ...resumen(null, null), dispositivos: [] }));
+    s.recibirConsumo({ dispositivoId: 9, potenciaW: 500, consumoHoyKWh: 1, actualizadoUtc: '2026-12-07T18:00:00Z', contexto: 'normal' });
+
+    await s.sincronizar();
+
+    expect(s.lecturas()).toEqual([]);
+  });
+
+  it('un estado de sensor más viejo que el vigente se descarta (desdeUtc)', async () => {
+    const s = await servicio(() => Promise.resolve(resumen(null, null)));
+    await s.sincronizar();
+
+    s.recibirEstadoSensor({ dispositivoId: 1, estadoSensor: 'desconectado', revision: 3, contexto: 'normal', desdeUtc: '2026-12-07T18:00:20Z' });
+    s.recibirEstadoSensor({ dispositivoId: 1, estadoSensor: 'activo', revision: 3, contexto: 'normal', desdeUtc: '2026-12-07T18:00:15Z' });
+
+    expect(s.estadosSensor().get(1)).toBe('desconectado');
+  });
+
+  it('las lecturas de una demostración no se mezclan con las del hogar', async () => {
+    const s = await servicio(() => Promise.resolve(resumen(null, null)));
+    await s.sincronizar();
+
+    s.recibirConsumo({ dispositivoId: 1, potenciaW: 900, consumoHoyKWh: 3, actualizadoUtc: '2026-12-07T18:00:00Z', contexto: 'sim:abc' });
+
+    expect(s.lecturas()).toEqual([]);
+    expect(s.lecturasSimulacion().map((l) => l.potenciaW)).toEqual([900]);
+  });
+
+  it('si el resumen no llega usa la copia guardada y la marca desactualizada', async () => {
+    const { AuthService } = await import('../auth/auth.service');
+    localStorage.clear();
+    let falla = false;
+    const s = await servicio(() => (falla ? Promise.reject(new Error('sin red')) : Promise.resolve(resumen(120, '2026-12-07T18:00:05Z'))));
+    TestBed.inject(AuthService).establecer({ accessToken: `x.${btoa('{"sub":"1"}')}.y`, expiresUtc: new Date(Date.now() + 600_000).toISOString(), rol: 'UsuarioHogar', hogarId: 1 });
+    await s.sincronizar();
+
+    falla = true;
+    await s.sincronizar();
+
+    expect(s.resumen()).toEqual(expect.objectContaining({ guardada: true, desactualizada: true }));
+    expect(s.lecturas().map((l) => l.potenciaW)).toEqual([120]);
+  });
+
+  it('si dos sincronizaciones se cruzan, la respuesta vieja no reemplaza a la nueva', async () => {
+    const respuestas: ((r: unknown) => void)[] = [];
+    const s = await servicio(() => new Promise((r) => respuestas.push(r)));
+
+    const primera = s.sincronizar();
+    const segunda = s.sincronizar();
+    respuestas[1](resumen(200, '2026-12-07T18:00:20Z'));
+    await segunda;
+    respuestas[0]({ ...resumen(null, null, 'desconectado'), dispositivos: [] });
+    await primera;
+
+    expect(s.resumen()?.valor.dispositivos.map((d) => d.id)).toEqual([1]);
+    expect(s.lecturas().map((l) => l.potenciaW)).toEqual([200]);
   });
 });

@@ -72,14 +72,14 @@ public sealed class ConsumptionApiTests(SqlServerFixture sql)
             """, new { dispositivo, sesion, diaLocal = DateTime.Parse(diaLocal, System.Globalization.CultureInfo.InvariantCulture), kwh, segundos });
     }
 
-    private static async Task<Guid> SesionAsync(ApiFactory api, int hogarId)
+    private static async Task<Guid> SesionAsync(ApiFactory api, int hogarId, DateTime? instanteVirtualUtc = null)
     {
         var id = Guid.NewGuid();
         await using var c = new SqlConnection(api.ConnectionString);
         await c.ExecuteAsync("""
-            INSERT INTO simulation.SesionSimulacion (SesionSimulacionId, HogarId, Velocidad, InicioVirtualUtc, InicioRealUtc, Estado, Revision)
-            VALUES (@id, @hogarId, 60, '2026-12-07T06:00:00', SYSUTCDATETIME(), N'cerrada', 1)
-            """, new { id, hogarId });
+            INSERT INTO simulation.SesionSimulacion (SesionSimulacionId, HogarId, Velocidad, InicioVirtualUtc, InstanteVirtualUtc, InicioRealUtc, Estado, Revision)
+            VALUES (@id, @hogarId, 60, '2026-12-07T06:00:00', @instanteVirtualUtc, SYSUTCDATETIME(), N'cerrada', 1)
+            """, new { id, hogarId, instanteVirtualUtc });
         return id;
     }
 
@@ -198,6 +198,19 @@ public sealed class ConsumptionApiTests(SqlServerFixture sql)
 
         Assert.Equal((1m, 10m), (normal.EnergiaTotalKWh, demo.EnergiaTotalKWh));
         Assert.Equal((0m, 10m), (historialNormal.EnergiaKWh, historialDemo.EnergiaKWh));
+    }
+
+    [Fact]
+    public async Task Cobertura_de_una_demostracion_usa_el_tiempo_virtual_transcurrido()
+    {
+        await using var e = await PreparaAsync("TV");
+        // Inicio virtual 00:00 local; la sesión avanzó una hora virtual y la integró completa.
+        var sesion = await SesionAsync(e.Api, e.HogarId, new DateTime(2026, 12, 7, 7, 0, 0, DateTimeKind.Utc));
+        await HoraAsync(e, e.D[0], "2026-12-07T00:00:00", 1m, 3600, sesion);
+
+        var h = await GetAsync<Historial>(e.Http, $"/api/v1/consumption/history?period=day&date=2026-12-07&sesionSimulacionId={sesion}");
+
+        Assert.Equal(1m, h.Cobertura);
     }
 
     [Fact]

@@ -61,6 +61,11 @@ export class AuthService {
   readonly sesion = this.actual.asReadonly();
   readonly autenticado = computed(() => this.actual() !== null);
   readonly esAdmin = computed(() => this.actual()?.rol === 'Administrador');
+  /** Identificador de la cuenta (`sub` del JWT), para aislar por cuenta los datos guardados en el dispositivo. */
+  readonly usuarioId = computed(() => {
+    const s = this.actual();
+    return s ? usuarioDe(s.accessToken) : null;
+  });
   /** Emite cuando la sesión termina (cierre, expiración o cuenta eliminada) para limpiar estado por cuenta. */
   readonly salida$ = this.salida.asObservable();
 

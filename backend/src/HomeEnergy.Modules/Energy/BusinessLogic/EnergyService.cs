@@ -1,6 +1,7 @@
 using System.Globalization;
 using HomeEnergy.Modules.Energy.Models;
 using HomeEnergy.Modules.Energy.Repositories;
+using HomeEnergy.Modules.Simulation.Repositories;
 
 namespace HomeEnergy.Modules.Energy.BusinessLogic;
 
@@ -8,7 +9,7 @@ namespace HomeEnergy.Modules.Energy.BusinessLogic;
 /// Consultas de consumo del hogar autenticado (RF-12, RF-13, RF-14, RF-28; XVI-F-4). Los períodos son días y meses
 /// locales de Costa Rica (UTC−6 fijo, RNF-10); sin sesión explícita solo se usa el contexto normal.
 /// </summary>
-public sealed class EnergyService(IConsumoRepository consumo, TimeProvider timeProvider)
+public sealed class EnergyService(IConsumoRepository consumo, ISimulacionRepository simulaciones, TimeProvider timeProvider)
 {
     /// <summary>Una lectura es vigente si se recibió hace menos de 15 s: tres intervalos de muestreo (RF-11).</summary>
     public const int VigenciaSegundos = 15;
@@ -40,8 +41,9 @@ public sealed class EnergyService(IConsumoRepository consumo, TimeProvider timeP
                     : t.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 porTramo.GetValueOrDefault(t)));
 
+        var (inicio, fin) = await TranscurridoAsync(hogarId, p, filtro.SesionSimulacionId, ct);
         return new ResultadoConsulta<HistorialConsumo>.Ok(new HistorialConsumo(p.Nombre, p.DesdeUtc, p.HastaUtc,
-            series.Sum(s => s.EnergiaKWh), series, Cobertura(p, tramos, filtro.SesionSimulacionId is not null)));
+            series.Sum(s => s.EnergiaKWh), series, Cobertura(inicio, fin, tramos)));
     }
 
     public async Task<ResultadoConsulta<ComparacionConsumo>> ComparacionAsync(int hogarId, FiltroConsumo filtro, CancellationToken ct)
@@ -63,18 +65,32 @@ public sealed class EnergyService(IConsumoRepository consumo, TimeProvider timeP
     }
 
     /// <summary>
-    /// Fracción del tiempo transcurrido del período que quedó integrada, por dispositivo con datos. En una
-    /// demostración el tiempo es virtual, así que se toma el período completo.
+    /// Tramo transcurrido del período: hasta ahora en el contexto normal; en una demostración, entre su inicio virtual y
+    /// su último instante virtual confirmado, porque su tiempo corre acelerado.
     /// </summary>
-    private decimal Cobertura(Periodo p, IReadOnlyList<TramoConsumo> tramos, bool demostracion)
+    private async Task<(DateTime Inicio, DateTime Fin)> TranscurridoAsync(int hogarId, Periodo p, Guid? sesionId, CancellationToken ct)
+    {
+        if (sesionId is not { } id)
+            return (p.DesdeUtc, Min(timeProvider.GetUtcNow().UtcDateTime, p.HastaUtc));
+        var sesion = await simulaciones.ObtenerAsync(hogarId, id, ct);
+        if (sesion is null)
+            return (p.DesdeUtc, p.HastaUtc);
+        return (Max(p.DesdeUtc, sesion.InicioVirtualUtc), Min(p.HastaUtc, sesion.InstanteVirtualUtc ?? sesion.InicioVirtualUtc));
+    }
+
+    /// <summary>Fracción del tiempo transcurrido que quedó integrada, por dispositivo con datos (0–1).</summary>
+    private static decimal Cobertura(DateTime inicio, DateTime fin, IReadOnlyList<TramoConsumo> tramos)
     {
         var dispositivos = tramos.Count == 0 ? 0 : tramos.Max(t => t.Dispositivos);
-        var fin = demostracion ? p.HastaUtc : new DateTime(Math.Min(timeProvider.GetUtcNow().UtcDateTime.Ticks, p.HastaUtc.Ticks), DateTimeKind.Utc);
-        var transcurridos = (decimal)(fin - p.DesdeUtc).TotalSeconds;
+        var transcurridos = (decimal)(fin - inicio).TotalSeconds;
         if (dispositivos == 0 || transcurridos <= 0)
             return 0m;
         return Math.Round(Math.Min(1m, tramos.Sum(t => t.SegundosIntegrados) / (transcurridos * dispositivos)), 4);
     }
+
+    private static DateTime Min(DateTime a, DateTime b) => DateTime.SpecifyKind(a < b ? a : b, DateTimeKind.Utc);
+
+    private static DateTime Max(DateTime a, DateTime b) => DateTime.SpecifyKind(a > b ? a : b, DateTimeKind.Utc);
 
     private DateOnly Hoy() => DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime + DesfaseLocal);
 

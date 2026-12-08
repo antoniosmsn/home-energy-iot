@@ -7,6 +7,7 @@ import { Dispositivo, DispositivoSolicitud, TipoDispositivo } from '../../core/a
 import { ProblemaApi, leerProblema } from '../../core/api/problema';
 import { formatearFechaCR, formatearNumero } from '../../core/format/formato-cr';
 import { IconoComponent } from '../../shared/icono.component';
+import { ConectividadService } from '../../core/offline/conectividad.service';
 import { estadoSensor } from './estado-sensor';
 
 const PERIODOS = /^\s*\d{2}:\d{2}-\d{2}:\d{2}(\s*,\s*\d{2}:\d{2}-\d{2}:\d{2})*\s*$/;
@@ -32,10 +33,14 @@ type Campo = 'nombre' | 'tipoId' | 'habitacion' | 'perfil.potenciaBaseW' | 'perf
       <h1 class="titulo-pagina mt-2">{{ id() ? (equipo()?.nombre ?? 'Equipo') : 'Agregar equipo' }}</h1>
 
       @if (equipo(); as e) {
-        <dl class="panel mt-6 grid grid-cols-2 gap-x-6 gap-y-4 p-5 sm:grid-cols-4">
+        <dl class="panel mt-6 grid grid-cols-2 gap-x-6 gap-y-4 p-5 sm:grid-cols-3">
           <div>
             <dt class="text-xs font-medium text-slate-600">Sensor</dt>
             <dd class="mt-1"><span class="rounded-full px-2 py-0.5 text-xs font-medium" [class]="sensor(e.estadoSensor).clase">{{ sensor(e.estadoSensor).texto }}</span></dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium text-slate-600">Escenario de simulación</dt>
+            <dd class="mt-1 text-sm" data-testid="escenario">{{ escenario(e.perfil.escenario) }}</dd>
           </div>
           <div>
             <dt class="text-xs font-medium text-slate-600">Última lectura</dt>
@@ -167,7 +172,7 @@ type Campo = 'nombre' | 'tipoId' | 'habitacion' | 'perfil.potenciaBaseW' | 'perf
           </section>
 
           <div class="flex flex-wrap gap-3">
-            <button type="submit" class="btn-primario" [disabled]="guardando()">{{ guardando() ? 'Guardando…' : 'Guardar' }}</button>
+            <button type="submit" class="btn-primario" [disabled]="guardando() || !enLinea()">{{ guardando() ? 'Guardando…' : 'Guardar' }}</button>
             <a routerLink="/devices" class="btn-secundario">Cancelar</a>
           </div>
         </form>
@@ -179,7 +184,7 @@ type Campo = 'nombre' | 'tipoId' | 'habitacion' | 'perfil.potenciaBaseW' | 'perf
             @if (confirmarEliminar()) {
               <div class="mt-4 flex flex-wrap items-center gap-3" role="group" aria-label="Confirmar eliminación">
                 <span class="text-sm font-medium">¿Eliminar «{{ e.nombre }}»?</span>
-                <button type="button" class="btn-peligro" (click)="eliminar()" [disabled]="guardando()">Sí, eliminar</button>
+                <button type="button" class="btn-peligro" (click)="eliminar()" [disabled]="guardando() || !enLinea()">Sí, eliminar</button>
                 <button type="button" class="btn-secundario" (click)="confirmarEliminar.set(false)">Cancelar</button>
               </div>
             } @else {
@@ -223,6 +228,9 @@ export class DispositivoFormComponent {
   protected readonly perfilVisible = computed(() => this.perfilObligatorio() || this.personalizar());
 
   protected readonly sensor = estadoSensor;
+  /** Sin conexión no se edita (RF-27). */
+  protected readonly enLinea = inject(ConectividadService).enLinea;
+  protected readonly escenario = (e: string) => (({ normal: 'Normal', elevado: 'Consumo elevado', desconectado: 'Sensor desconectado' }) as Record<string, string>)[e] ?? e;
   protected readonly fecha = formatearFechaCR;
   protected readonly numero = formatearNumero;
 

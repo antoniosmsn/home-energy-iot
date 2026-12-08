@@ -3,7 +3,10 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { filter } from 'rxjs';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../core/auth/auth.service';
+import { formatearFechaHoraCR } from '../core/format/formato-cr';
+import { ConectividadService } from '../core/offline/conectividad.service';
 import { ConsumoRealtimeService } from '../core/realtime/consumo-realtime.service';
+import { SimulacionActivaService } from '../core/simulacion/simulacion-activa.service';
 import { IconoComponent, NombreIcono } from '../shared/icono.component';
 
 interface Destino {
@@ -12,10 +15,12 @@ interface Destino {
   icono: NombreIcono;
 }
 
-/** Secciones del hogar en el incremento 1; Consumo y Alertas se agregan en los incrementos 2 y 3 (XVI-H-1). */
+/** Secciones del hogar (XVI-H-1); Alertas se agrega en el incremento 3. */
 const HOGAR: Destino[] = [
   { ruta: '/home', texto: 'Inicio', icono: 'inicio' },
+  { ruta: '/consumption', texto: 'Consumo', icono: 'consumo' },
   { ruta: '/devices', texto: 'Equipos', icono: 'equipos' },
+  { ruta: '/simulation', texto: 'Simulación', icono: 'simulacion' },
   { ruta: '/settings', texto: 'Ajustes', icono: 'ajustes' },
 ];
 
@@ -71,6 +76,19 @@ const ADMIN: Destino[] = [
             <button type="button" (click)="salir()" class="btn-texto -mr-2 text-slate-700"><app-icono nombre="salir" />Salir</button>
           }
         </header>
+        @if (!enLinea()) {
+          <p data-testid="sin-conexion" role="status" class="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 md:px-10">
+            <app-icono nombre="sinConexion" [tamano]="18" />Sin conexión · Se muestra la información guardada; no puede editar ni controlar equipos.
+          </p>
+        }
+        @if (simulacion(); as s) {
+          <a routerLink="/simulation" data-testid="banda-simulacion" role="status"
+            class="flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-slate-800 bg-slate-900 px-4 py-2.5 text-sm text-white hover:bg-slate-800 md:px-10">
+            <span class="flex items-center gap-2 font-semibold"><app-icono nombre="simulacion" [tamano]="16" />Simulación acelerada</span>
+            <span class="tabular-nums text-slate-300">{{ s.velocidadSolicitada }}×</span>
+            <span class="tabular-nums text-slate-300">Fecha virtual {{ fechaVirtual() }}</span>
+          </a>
+        }
         @if (errorSalida()) {
           <p class="aviso-error mx-4 mt-4 md:mx-10" role="alert">No se pudo cerrar la sesión: revise su conexión e intente de nuevo.</p>
         }
@@ -98,6 +116,14 @@ export class ShellComponent implements OnInit {
   protected readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly realtime = inject(ConsumoRealtimeService);
+  private readonly simulaciones = inject(SimulacionActivaService);
+  protected readonly enLinea = inject(ConectividadService).enLinea;
+  /** Banda persistente mientras haya una demostración vigente (RF-35). */
+  protected readonly simulacion = computed(() => (this.auth.esAdmin() ? null : this.simulaciones.vigente()));
+  protected readonly fechaVirtual = computed(() => {
+    const s = this.simulacion();
+    return s ? formatearFechaHoraCR(s.instanteVirtualUtc ?? s.inicioVirtualUtc) : '';
+  });
   protected readonly destinos = computed(() => (this.auth.esAdmin() ? ADMIN : HOGAR));
   protected readonly marca = computed(() => (this.auth.esAdmin() ? 'Administración' : 'Mi hogar'));
 
@@ -112,7 +138,9 @@ export class ShellComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    if (!this.auth.esAdmin()) void this.realtime.start();
+    if (this.auth.esAdmin()) return;
+    void this.realtime.start();
+    void this.simulaciones.cargar().catch(() => null);
   }
 
   protected readonly errorSalida = signal(false);

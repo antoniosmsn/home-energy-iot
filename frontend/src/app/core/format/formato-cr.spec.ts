@@ -19,3 +19,22 @@ describe('formato es-CR (sección XVI-H-3)', () => {
     expect(formatearPotenciaW(1234.567)).toContain(',57');
   });
 });
+
+describe('formatos de consumo', () => {
+  it('fechaLocalCR usa UTC−6: las 03:00 UTC del 8 son el 7 local', async () => {
+    const { fechaLocalCR } = await import('./formato-cr');
+    expect(fechaLocalCR(Date.parse('2026-12-08T03:00:00Z'))).toBe('2026-12-07');
+  });
+
+  it('energía con hasta 3 decimales y porcentaje con 1', async () => {
+    const { formatearEnergiaKWh, formatearPorcentaje } = await import('./formato-cr');
+    expect(formatearEnergiaKWh(1.5504)).toBe('1,55 kWh');
+    expect(formatearPorcentaje(62.5)).toBe('62,5 %');
+  });
+
+  it('una energía pequeña pero no nula no se muestra como 0 kWh', async () => {
+    const { formatearEnergiaKWh } = await import('./formato-cr');
+    expect(formatearEnergiaKWh(0.000412)).toBe('0,00041 kWh');
+    expect(formatearEnergiaKWh(0)).toBe('0 kWh');
+  });
+});
