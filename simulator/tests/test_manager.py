@@ -211,3 +211,14 @@ async def test_respuesta_tardia_a_una_solicitud_anterior_tambien_sincroniza(mana
     assert not manager.sincronizando
     assert sorted(manager.instances) == [8, 9]
     assert _acuses(publisher) == [(9, 1, "applied")]
+
+
+async def test_upsert_tardio_de_un_equipo_que_la_sync_quito_no_lo_revive(manager, publisher):
+    manager.apply_config(_config(dispositivo=5, revision=1))
+    await settle()
+    await _sincronizado(manager, publisher, [])              # el backend ya lo dio de baja
+
+    # Reentrega QoS 1 de la configuración vieja, posterior a la respuesta de inventario.
+    manager.handle_message("energy/v1/devices/config", _config(dispositivo=5, revision=1))
+
+    assert manager.instances == {}

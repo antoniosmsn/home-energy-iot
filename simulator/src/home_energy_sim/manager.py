@@ -53,6 +53,8 @@ class SensorManager:
         self.demos: dict[str, DemoSession] = {}
         self._cola_demos: list[dict] = []  # start/stop recibidos durante la sync: se aplican después de reconciliar
         self._tareas_demo: dict[str, asyncio.Task] = {}
+        # Sesiones detenidas: un start reentregado (QoS 1) después del stop no las vuelve a crear.
+        self._demos_cerradas: set[str] = set()
 
     @property
     def tareas_activas(self) -> int:
@@ -148,6 +150,8 @@ class SensorManager:
             except (KeyError, TypeError, ValueError) as ex:
                 log.warning("Dispositivo del inventario descartado: %s", ex)
         for dispositivo in [d for d in self.instances if d not in vigentes]:
+            # Se recuerda como baja: una configuración vieja reentregada después de la sync no lo revive.
+            self._bajas[dispositivo] = max(self._bajas.get(dispositivo, 0), self.instances[dispositivo].revision)
             self._detener(dispositivo)
         for dispositivo, (hogar, revision, perfil) in vigentes.items():
             inst = self.instances.get(dispositivo)
@@ -178,7 +182,8 @@ class SensorManager:
                 raise ValueError(f"schemaVersion {msg.get('schemaVersion')} no soportada")
             match accion:
                 case "start":
-                    resultado = self._iniciar_demo(msg, desde_tick=0) if sesion not in self.demos else "ignored"
+                    nueva = sesion not in self.demos and sesion not in self._demos_cerradas
+                    resultado = self._iniciar_demo(msg, desde_tick=0) if nueva else "ignored"
                 case "stop":
                     resultado = "applied" if self._detener_demo(sesion) else "ignored"
                 case otra:
@@ -200,6 +205,7 @@ class SensorManager:
                 if isinstance(s.get("tickConfirmado"), int):
                     self.demos[sesion].confirmar(s["tickConfirmado"])
                 continue
+            self._demos_cerradas.discard(sesion)  # el inventario del backend manda
             try:
                 tick = s.get("tickConfirmado")
                 self._iniciar_demo(s, desde_tick=(tick + 1) if isinstance(tick, int) else 0)
@@ -218,6 +224,7 @@ class SensorManager:
 
     def _detener_demo(self, sesion: str) -> bool:
         demo = self.demos.pop(sesion, None)
+        self._demos_cerradas.add(sesion)  # también si el stop llegó antes que su start
         tarea = self._tareas_demo.pop(sesion, None)
         if tarea is not None:
             tarea.cancel()

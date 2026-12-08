@@ -25,6 +25,8 @@ export class SimulacionActivaService implements OnDestroy {
 
   /** Cambia al terminar la sesión: una consulta en curso de la cuenta anterior se descarta. */
   private generacion = 0;
+  /** Cambia con cada `establecer`: una consulta que empezó antes ya no sabe cuál es la sesión vigente. */
+  private cambios = 0;
   private readonly subs = [
     this.realtime.estadosSimulacion$.subscribe((e) => this.aplicar(e)),
     this.auth.salida$.subscribe(() => {
@@ -36,13 +38,15 @@ export class SimulacionActivaService implements OnDestroy {
   /** Consulta la vigente del hogar; si no hay, conserva una terminada que se esté mostrando. */
   async cargar(): Promise<Simulacion | null> {
     const generacion = this.generacion;
+    const cambios = this.cambios;
     const s = await this.api.activa();
-    if (generacion !== this.generacion) return null;
+    if (generacion !== this.generacion || cambios !== this.cambios) return this.vigente();
     if (s || this.vigente()) this.establecer(s);
     return s;
   }
 
   establecer(s: Simulacion | null): void {
+    this.cambios++;
     const previa = this.actual();
     if (previa && previa.id !== s?.id) void this.realtime.salirSimulacion(previa.id);
     this.actual.set(s);
@@ -56,6 +60,7 @@ export class SimulacionActivaService implements OnDestroy {
   private aplicar(e: EstadoSimulacionCambiado): void {
     const s = this.actual();
     if (!s || s.id !== e.id || Date.parse(e.instanteRealUtc) < Date.parse(s.instanteRealUtc)) return;
+    this.cambios++;
     this.actual.set({
       ...s,
       estado: e.estado,

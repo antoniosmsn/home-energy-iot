@@ -228,4 +228,49 @@ public sealed class SimulacionesSqlTests(SqlServerFixture sql)
             Assert.Equal(0, await c.ExecuteScalarAsync<int>($"SELECT COUNT(*) FROM {tabla} WHERE SesionSimulacionId = @sesion", new { sesion }));
         Assert.Equal(normales, await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM telemetry.Medicion WHERE SesionSimulacionId IS NULL"));
     }
+
+    [Fact]
+    public async Task Baja_del_equipo_base_no_rechaza_las_muestras_de_una_demostracion_en_curso()
+    {
+        await using var c = await AbrirAsync(await MigratedDatabase.CreateAsync(sql, withDevSeed: true));
+        var (_, sesion) = await CrearAsync(c);
+        Assert.Equal("INSERTADA", await MuestraAsync(c, sesion, 1, InicioVirtual, DateTime.UtcNow));
+
+        await c.ExecuteAsync("devices.PRC_DISPOSITIVO_DELETE", new { HogarId = 1, DispositivoId = 1 }, commandType: CommandType.StoredProcedure);
+
+        // Los pasos ya generados con su copia siguen integrándose: si no, el paso no se confirma y la sesión se interrumpe.
+        Assert.Equal("INSERTADA", await MuestraAsync(c, sesion, 1, InicioVirtual.AddSeconds(5), DateTime.UtcNow));
+    }
+
+    [Fact]
+    public async Task Eliminar_la_cuenta_con_una_demostracion_vigente_encola_su_stop()
+    {
+        await using var c = await AbrirAsync(await MigratedDatabase.CreateAsync(sql, withDevSeed: true));
+        var (_, sesion) = await CrearAsync(c);
+        var usuario = await c.ExecuteScalarAsync<int>("SELECT UsuarioId FROM households.Hogar WHERE HogarId = 1");
+
+        await c.ExecuteAsync("[identity].PRC_CUENTA_ELIMINAR", new { UsuarioId = usuario }, commandType: CommandType.StoredProcedure);
+
+        // Sin el stop, Python sigue generando pasos de una sesión borrada hasta reiniciarse.
+        var ops = (await c.QueryAsync<OpSimulacion>("simulation.PRC_OPERACION_SIMULACION_POR_ENVIAR",
+            new { AhoraUtc = DateTime.UtcNow, ReintentoSegundos = 5 }, commandType: CommandType.StoredProcedure)).ToList();
+        var stop = Assert.Single(ops, o => o.SesionSimulacionId == sesion);
+        Assert.Equal("stop", stop.Accion);
+    }
+
+    [Fact]
+    public async Task Eliminar_la_cuenta_conserva_el_stop_pendiente_de_una_demostracion_ya_detenida()
+    {
+        await using var c = await AbrirAsync(await MigratedDatabase.CreateAsync(sql, withDevSeed: true));
+        var (_, sesion) = await CrearAsync(c);
+        await c.ExecuteAsync("UPDATE simulation.OperacionSimulacion SET Estado = N'confirmada' WHERE Accion = N'start'");
+        Assert.Equal("OK", await SpAsync<string>(c, "simulation.PRC_SIMULACION_DETENER", new { HogarId = 1, SesionSimulacionId = sesion, AhoraUtc = DateTime.UtcNow }));
+        var usuario = await c.ExecuteScalarAsync<int>("SELECT UsuarioId FROM households.Hogar WHERE HogarId = 1");
+
+        await c.ExecuteAsync("[identity].PRC_CUENTA_ELIMINAR", new { UsuarioId = usuario }, commandType: CommandType.StoredProcedure);
+
+        var ops = (await c.QueryAsync<OpSimulacion>("simulation.PRC_OPERACION_SIMULACION_POR_ENVIAR",
+            new { AhoraUtc = DateTime.UtcNow, ReintentoSegundos = 5 }, commandType: CommandType.StoredProcedure)).ToList();
+        Assert.Equal("stop", Assert.Single(ops, o => o.SesionSimulacionId == sesion).Accion);
+    }
 }

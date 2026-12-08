@@ -231,3 +231,19 @@ async def test_start_y_stop_durante_la_sync_se_aplican_despues_de_reconciliar(pu
     assert set(manager.demos) == {nueva}
     assert [a["resultado"] for a in publisher.en(SIMULATIONS_ACK)] == ["applied", "applied", "applied"]
     await manager.close()
+
+
+async def test_start_reentregado_despues_del_stop_no_revive_la_demostracion(publisher: RecordingPublisher, manual_clock: ManualClock):
+    manager = SensorManager(publisher, manual_clock)
+    sesion = str(uuid.uuid4())
+    start = _start(sesion)
+    manager.handle_message(SIMULATIONS_CONFIG, start)
+    await settle()
+    manager.handle_message(SIMULATIONS_CONFIG, _orden(sesion, "stop"))
+
+    manager.handle_message(SIMULATIONS_CONFIG, start)          # duplicado QoS 1 que llega tarde
+    await settle()
+
+    assert manager.contextos_activos == 0
+    assert publisher.en(SIMULATIONS_ACK)[-1]["resultado"] == "ignored"
+    await manager.close()

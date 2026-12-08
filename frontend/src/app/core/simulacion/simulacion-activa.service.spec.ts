@@ -41,4 +41,30 @@ describe('SimulacionActivaService', () => {
     expect(store.actual()).toBeNull();
     expect(store.vigente()).toBeNull();
   });
+
+  it('una consulta sin sesión que termina después de crear una demostración no la borra', async () => {
+    const store = TestBed.inject(SimulacionActivaService);
+    const realtime = TestBed.inject(ConsumoRealtimeService);
+    const carga = store.cargar();          // la del marco, en curso
+
+    store.establecer(sesion);              // la pantalla acaba de crearla
+    responder(null);                       // /active respondió 204 antes de que existiera
+    await carga;
+
+    expect(store.vigente()?.id).toBe('abc');
+    expect(realtime.salirSimulacion).not.toHaveBeenCalled();
+  });
+
+  it('una consulta que termina después del aviso de cierre no vuelve a mostrar la sesión activa', async () => {
+    const store = TestBed.inject(SimulacionActivaService);
+    const realtime = TestBed.inject(ConsumoRealtimeService) as unknown as { estadosSimulacion$: Subject<unknown> };
+    store.establecer(sesion);
+    const carga = store.cargar();
+
+    realtime.estadosSimulacion$.next({ id: 'abc', estado: 'cerrada', velocidadEfectiva: null, instanteVirtualUtc: null, ultimoTickConfirmado: null, instanteRealUtc: '2026-12-07T18:01:00Z' });
+    responder(sesion);                     // respuesta vieja: todavía activa
+    await carga;
+
+    expect(store.actual()?.estado).toBe('cerrada');
+  });
 });
