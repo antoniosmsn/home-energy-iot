@@ -2,6 +2,8 @@ using System.Globalization;
 using HomeEnergy.Modules.Alerts.Models;
 using HomeEnergy.Modules.Alerts.Repositories;
 using HomeEnergy.Modules.Audit.Repositories;
+using HomeEnergy.Modules.Automation.BusinessLogic;
+using HomeEnergy.Modules.Automation.Models;
 using HomeEnergy.Modules.Telemetry.Models;
 using HomeEnergy.Modules.Telemetry.Repositories;
 using Microsoft.Extensions.Logging;
@@ -20,7 +22,8 @@ public sealed class TelemetryService(
     TimeProvider timeProvider,
     ILogger<TelemetryService> logger,
     Simulation.BusinessLogic.AvisosSimulacion avisos,
-    IAlertaRepository alertas) : ITelemetryService
+    IAlertaRepository alertas,
+    IPublicadorComandos publicador) : ITelemetryService
 {
     public const int SchemaVersionSoportada = 1;
     public const decimal PotenciaMaximaW = 999_999.99m;
@@ -64,6 +67,14 @@ public sealed class TelemetryService(
                     await notifier.AlertaCreadaAsync(mensaje.HogarId, mensaje.SesionSimulacionId,
                         AlertaEvento.De(alerta, Contextos.De(mensaje.SesionSimulacionId)), cancellationToken);
             }, mensaje.MensajeId);
+        // El apagado por límite (RF-25) ya está en el outbox: se avisa pendiente y se publica sin esperar al trabajador.
+        if (registro.ComandoId is { } comandoId)
+        {
+            await AvisarAsync(() => notifier.ComandoCambiadoAsync(mensaje.HogarId, mensaje.SesionSimulacionId,
+                new ComandoEvento(comandoId, mensaje.DispositivoId, Acciones.Apagar, "limite", "pendiente", null, false,
+                    Contextos.De(mensaje.SesionSimulacionId)), cancellationToken), mensaje.MensajeId);
+            await AvisarAsync(() => publicador.PublicarAsync(comandoId, cancellationToken), mensaje.MensajeId);
+        }
         return new ResultadoMedicion.Aceptada(registro.MedicionId!.Value);
     }
 

@@ -27,7 +27,7 @@ public sealed partial class ComandosService(
     ICanalSimulador canal,
     IConsumoNotifier notifier,
     TimeProvider timeProvider,
-    ILogger<ComandosService> logger)
+    ILogger<ComandosService> logger) : IPublicadorComandos
 {
     public const int ReintentoSegundos = 2;
 

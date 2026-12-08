@@ -2,6 +2,7 @@ using HomeEnergy.Modules;
 using HomeEnergy.Modules.Alerts.Models;
 using HomeEnergy.Modules.Alerts.Repositories;
 using HomeEnergy.Modules.Audit.Repositories;
+using HomeEnergy.Modules.Automation.BusinessLogic;
 using HomeEnergy.Modules.Telemetry.BusinessLogic;
 using HomeEnergy.Modules.Telemetry.Models;
 using HomeEnergy.Modules.Telemetry.Repositories;
@@ -20,12 +21,13 @@ public sealed class TelemetryServiceTests
     private readonly MonitorSensoresTests.FakeNotifier _notifier = new();
     private readonly FakeTimeProvider _reloj = new(new DateTimeOffset(Ahora));
     private readonly FakeAlertas _alertas = new();
+    private readonly FakePublicador _publicador = new();
     private readonly TelemetryService _service;
 
     public TelemetryServiceTests()
     {
         _service = new TelemetryService(_mediciones, _bitacora, _notifier, _reloj, NullLogger<TelemetryService>.Instance,
-            new HomeEnergy.Modules.Simulation.BusinessLogic.AvisosSimulacion(), _alertas);
+            new HomeEnergy.Modules.Simulation.BusinessLogic.AvisosSimulacion(), _alertas, _publicador);
     }
 
     private static MedicionMensaje Muestra(decimal potenciaW = 1000m, int hogarId = 1, int dispositivoId = 7, int schemaVersion = 1, Guid? mensajeId = null) =>
@@ -241,6 +243,55 @@ public sealed class TelemetryServiceTests
 
         Assert.Null(_alertas.Consultada);
         Assert.Empty(_notifier.Alertas);
+    }
+
+    [Fact]
+    public async Task CP07_apagado_por_limite_se_avisa_pendiente_y_se_publica_enseguida()
+    {
+        var comando = Guid.NewGuid();
+        _mediciones.Siguiente = new RegistroMedicion("INSERTADA", null, 9, Integrada: true, ConsumoHoyKWh: 0.2m, CambioAActivo: false, Revision: 1,
+            ComandoId: comando);
+
+        await Procesar(Muestra());
+
+        var (hogarId, sesion, evento) = Assert.Single(_notifier.Comandos);
+        Assert.Equal((1, (Guid?)null), (hogarId, sesion));
+        Assert.Equal(new HomeEnergy.Modules.Automation.Models.ComandoEvento(comando, 7, "apagar", "limite", "pendiente", null, false, "normal"), evento);
+        Assert.Equal([comando], _publicador.Publicados);
+    }
+
+    [Fact]
+    public async Task Falla_al_publicar_el_apagado_no_rechaza_la_muestra()
+    {
+        _publicador.Falla = true;
+        _mediciones.Siguiente = new RegistroMedicion("INSERTADA", null, 9, Integrada: true, ConsumoHoyKWh: 0.2m, CambioAActivo: false, Revision: 1,
+            ComandoId: Guid.NewGuid());
+
+        var r = await Procesar(Muestra());
+
+        Assert.IsType<ResultadoMedicion.Aceptada>(r); // el trabajador lo reintenta: ya está en el outbox
+    }
+
+    [Fact]
+    public async Task Muestra_sin_comando_no_publica()
+    {
+        await Procesar(Muestra());
+
+        Assert.Empty(_publicador.Publicados);
+        Assert.Empty(_notifier.Comandos);
+    }
+
+    private sealed class FakePublicador : IPublicadorComandos
+    {
+        public bool Falla { get; set; }
+        public List<Guid> Publicados { get; } = [];
+
+        public Task PublicarAsync(Guid comandoId, CancellationToken ct)
+        {
+            if (Falla) throw new InvalidOperationException("broker caído");
+            Publicados.Add(comandoId);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class FakeAlertas : IAlertaRepository
