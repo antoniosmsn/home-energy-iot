@@ -1,0 +1,87 @@
+# Calidad medida (fase 4, v1.0)
+
+Este documento registra las tres mediciones de calidad de la fase de cierre: la cobertura del dominio (RNF-13), el
+análisis de seguridad con OWASP ZAP y la auditoría de Lighthouse de la PWA (RNF-12, CP-23). Los indicadores y sus
+metas provienen de la Tabla XVIII del paper. Todos los valores de esta página son resultados reales del 8 de diciembre
+de 2026; para repetirlos basta con seguir los comandos de cada sección.
+
+## Cobertura de líneas del dominio (RNF-13)
+
+| Campo | Valor |
+|---|---|
+| Cálculo | Líneas cubiertas ÷ líneas del dominio × 100 (Tabla XVIII) |
+| Alcance | `HomeEnergy.Modules/*/BusinessLogic`, sin los repositorios: estos solo llaman a los SPs, que se prueban con integración contra SQL Server (H-033) |
+| Fuente | Coverlet (`coverlet.MTP` 10.1.1) en los dos proyectos de prueba; los informes Cobertura se combinan con `infrastructure/scripts/cobertura_umbral.py`, que cuenta una línea como cubierta si alguna prueba la ejecuta |
+| Meta | ≥ 80 % |
+| Resultado | **91,3 %** (798 de 874 líneas) con las 444 pruebas del backend |
+| Periodicidad | Cada integración: el trabajo «Backend (.NET)» de CI publica el valor en el resumen y falla por debajo de la meta |
+| Acción ante incumplimiento | Agregar pruebas antes de aceptar el cambio (Tabla XVIII) |
+
+```bash
+dotnet test --solution backend/HomeEnergy.slnx --results-directory cobertura -- --coverlet \
+  --coverlet-output-format cobertura --coverlet-include "[HomeEnergy.Modules]HomeEnergy.Modules.*.BusinessLogic.*"
+python infrastructure/scripts/cobertura_umbral.py 80 cobertura/coverage.cobertura.*.xml
+```
+
+## OWASP ZAP (análisis pasivo de referencia)
+
+El análisis se ejecutó con `zap-baseline.py` (imagen `ghcr.io/zaproxy/zaproxy:stable`) desde la red interna `web`
+del despliegue de Compose, contra `https://frontend/`. Se aplicó el criterio del plan: corregir todo hallazgo de
+riesgo medio o alto y registrar los demás.
+
+| Ejecución | Riesgo alto | Riesgo medio | Riesgo bajo | Informativos |
+|---|---|---|---|---|
+| Primera | 0 | 2: CSP con comodín en `connect-src` (`wss:` admitía cualquier servidor) y `style-src 'unsafe-inline'` | 1: faltan COEP, COOP y CORP | 4 |
+| Tras corregir | **0** | **0** | 1: falta COEP | 4 |
+
+Correcciones aplicadas en `infrastructure/nginx/seguridad.conf`:
+
+- `connect-src 'self'`. En los navegadores actuales, `'self'` ya incluye el WebSocket del mismo origen. La
+  medición con Chrome confirmó que el hub de Inicio sigue conectado por WebSocket (WSS) a través de Nginx.
+- `style-src 'self'`. La PWA no declara estilos de componente: Tailwind se compila a un archivo y los enlaces de
+  estilo de Angular usan el CSSOM, que la CSP no restringe. Chrome no registró ninguna violación de la política al
+  cargar `/login` e Inicio.
+- Se agregan `Cross-Origin-Opener-Policy: same-origin` y `Cross-Origin-Resource-Policy: same-origin`. COEP
+  (`require-corp`) no se activa porque la PWA no usa funciones que lo exijan; el hallazgo, de riesgo bajo, queda
+  aceptado.
+
+Los informativos (directivas de caché, contenido almacenable y «aplicación web moderna») corresponden al
+comportamiento esperado: `index.html` y `ngsw.json` no se guardan en caché, mientras que los archivos con hash sí.
+
+**Límite.** El análisis de referencia es pasivo y no autenticado: recorre la superficie pública (15 URL) y no ataca la
+API. La autorización y el aislamiento entre hogares de la API se cubren con las pruebas de integración de RNF-02 y RNF-06 (CP-10, CP-18, CP-22). Los
+informes están en [`calidad/zap-baseline.html`](calidad/zap-baseline.html) y
+[`calidad/zap-baseline.txt`](calidad/zap-baseline.txt).
+
+## Lighthouse
+
+Se midió con [`infrastructure/scripts/lighthouse-calidad.mjs`](../infrastructure/scripts/lighthouse-calidad.mjs)
+(Lighthouse 13.7.0, emulación móvil, Chrome 158 sin interfaz) contra el despliegue de Compose. El script hace tres
+cosas:
+
+- Mide `/login` sin sesión.
+- Registra una cuenta de prueba con un equipo y mide Inicio con sesión.
+- Comprueba que Inicio quede «En línea» con el hub conectado por WebSocket (`wss://…/hubs/energy`, observado con
+  el protocolo de depuración de Chrome, porque SignalR podría caer a otro transporte) y sin violaciones de la CSP.
+  El script termina con error si algo de esto falla o si un puntaje queda por debajo de 80.
+
+Chrome confía solo en el certificado de Nginx mediante su huella SPKI (`--ignore-certificate-errors-spki-list`), sin
+instalar la CA de desarrollo en el sistema ni ignorar otros errores de TLS.
+
+| Página | Rendimiento | Accesibilidad | Buenas prácticas | Meta (Tabla XVIII) |
+|---|---|---|---|---|
+| `/login` | 100 | 100 | 96 | ≥ 80 en rendimiento y accesibilidad |
+| Inicio (`/home`) | 92 | 100 | 100 | ≥ 80 en rendimiento y accesibilidad |
+
+**Resultado: cumple la meta.** Observaciones:
+
+- En `/login`, «buenas prácticas» descuenta el 401 de `/api/v1/auth/refresh` que el navegador muestra en la consola.
+  Es el intento esperado de recuperar la sesión cuando no la hay.
+- El desplazamiento de diseño acumulado (CLS) de Inicio varió entre ejecuciones: 0,331 con la CSP anterior, cuando
+  el rendimiento fue de 84, y entre 0,126 y 0,178 después; la medición registrada tiene 0,178. Lighthouse atribuye el desplazamiento a la sección
+  «Equipos por consumo», que baja cuando aparecen las tarjetas de costo y el gráfico del día. Como el puntaje
+  supera la meta, la corrección queda como mejora pendiente: reservar el espacio de esas tarjetas mientras cargan.
+
+Los puntajes están en [`calidad/lighthouse-puntajes.json`](calidad/lighthouse-puntajes.json). La auditoría manual en
+Chrome de computadora y la instalación en dispositivos forman parte de CP-23 y siguen pendientes
+([procedimiento](procedimientos/cp23-usabilidad-compatibilidad.md)).

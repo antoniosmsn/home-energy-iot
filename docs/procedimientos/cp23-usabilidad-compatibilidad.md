@@ -79,9 +79,10 @@ comentario libre al final.
    sobre `/` (Inicio). Guardar los informes HTML.
 3. Instalar la PWA desde el menú de Chrome en computadora y en Android; abrirla, iniciar sesión, consultar Inicio y
    Consumo y, **sin cerrarla**, activar el modo avión y volver a navegar entre Inicio y Consumo: debe mostrar
-   «Información guardada · última actualización …» (RNF-12). Como el token vive en memoria (H-003, H-022), al
-   cerrar y volver a abrir la PWA sin conexión se pide iniciar sesión. Se repite esa reapertura y se registra su
-   resultado: con el diseño actual no cumple esta parte de RNF-12.
+   «Información guardada · última actualización …» (RNF-12). Después se cierra la PWA y se vuelve a abrir sin
+   conexión: como el token vive en memoria (H-003), no hay sesión, y `/login` ofrece «Ver información guardada (solo
+   lectura)». Al elegirla deben verse Inicio y Consumo con la copia, sin acciones (H-032). Al desactivar el modo
+   avión, el modo termina y se recupera la sesión o se pide iniciar sesión.
 
 ## Criterios de aprobación
 
@@ -90,7 +91,7 @@ comentario libre al final.
 | Alta y consulta (T1 + T2) | Las tres personas lo completan en menos de 3 min, sin ayuda, en computadora y en celular | RNF-11, CP-23 |
 | Contraste | Todo texto normal ≥ 4,5:1 | RNF-11 |
 | Lighthouse | Rendimiento ≥ 80 y accesibilidad ≥ 80 en Inicio y en `/login` | RNF-12 |
-| Instalación y sin conexión | Se instala en Chrome de computadora y de Android y **abre** sin red la última información guardada. Brecha conocida: hoy solo la muestra si la PWA sigue abierta; al reabrirla pide iniciar sesión (H-022), por lo que RNF-12 no puede aprobarse completo sin cambiar ese diseño | RNF-12 |
+| Instalación y sin conexión | Se instala en Chrome de computadora y de Android y **abre** sin red la última información guardada, tanto con la PWA abierta como al reabrirla (modo de solo lectura, H-032) | RNF-12 |
 | Navegadores | Las tareas funcionan en Chrome y Edge de computadora y en Chrome para Android, con las versiones anotadas | RNF-03 |
 
 Si un criterio no se cumple, se registra el hallazgo, se corrige y se repite solo la parte afectada con personas
@@ -111,5 +112,10 @@ _Pendiente de ejecución._
 
 | Página | Lighthouse rendimiento | Lighthouse accesibilidad | Contraste mínimo encontrado |
 |--------|------------------------|--------------------------|-----------------------------|
-| `/login` | | | |
-| `/` (Inicio) | | | |
+| `/login` | 100 (automatizado) | 100 (automatizado) | Sin fallos en la auditoría automática; revisión manual pendiente |
+| `/` (Inicio) | 92 (automatizado) | 100 (automatizado) | Sin fallos en la auditoría automática; revisión manual pendiente |
+
+Los puntajes de Lighthouse provienen de la medición automatizada del 8 de diciembre de 2026 contra el despliegue de
+Docker Compose, con Lighthouse 13.7.0, emulación móvil y Chrome 158 sin interfaz
+([detalle en calidad.md](../calidad.md#lighthouse)). La ejecución manual en Chrome de computadora y la instalación en
+dispositivos siguen pendientes.

@@ -1,0 +1,17 @@
+{
+  "login": {
+    "performance": 100,
+    "accessibility": 100,
+    "best-practices": 96
+  },
+  "inicio": {
+    "performance": 92,
+    "accessibility": 100,
+    "best-practices": 100
+  },
+  "tiempoReal": {
+    "enLinea": true,
+    "hubPorWss": true,
+    "violacionesCsp": []
+  }
+}

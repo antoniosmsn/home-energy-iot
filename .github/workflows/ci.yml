@@ -23,7 +23,20 @@ jobs:
           global-json-file: global.json
           dotnet-version: 10.0.x # runtime de ASP.NET Core para net10.0
       # Testcontainers usa el Docker del runner (SQL Server y Mosquitto de prueba).
-      - run: dotnet test --solution backend/HomeEnergy.slnx -c Release
+      # Cobertura del dominio (RNF-13): solo BusinessLogic de los módulos, con unitarias e integración juntas.
+      - run: >
+          dotnet test --solution backend/HomeEnergy.slnx -c Release --results-directory "${{ runner.temp }}/cobertura" --
+          --coverlet --coverlet-output-format cobertura
+          --coverlet-include "[HomeEnergy.Modules]HomeEnergy.Modules.*.BusinessLogic.*"
+      - name: Cobertura del dominio ≥ 80 %
+        run: |
+          python3 infrastructure/scripts/cobertura_umbral.py 80 "${{ runner.temp }}"/cobertura/coverage.cobertura.*.xml | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "${PIPESTATUS[0]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cobertura-dominio
+          path: ${{ runner.temp }}/cobertura/coverage.cobertura.*.xml
 
   simulator:
     name: Simulador (Python)
@@ -41,6 +54,7 @@ jobs:
           cache-dependency-path: simulator/pyproject.toml
       - run: python -m pip install -e ".[dev]"
       - run: python -m pytest
+      - run: python -m pytest ../infrastructure/scripts/tests
 
   frontend:
     name: PWA (Angular)
