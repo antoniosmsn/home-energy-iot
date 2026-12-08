@@ -153,11 +153,26 @@ corren directamente en el equipo para poder depurarlos.
    dotnet dev-certs https --trust                    # certificado HTTPS de desarrollo del backend
    ```
 
+   En PowerShell:
+
+   ```powershell
+   Copy-Item .env.example .env
+   & "C:\Program Files\Git\bin\bash.exe" infrastructure/certs/generate-dev-certs.sh
+   dotnet dev-certs https --trust
+   ```
+
 2. Levantar la infraestructura y comprobarla:
 
    ```bash
    docker compose -f docker-compose.dev.yml --env-file .env up -d --wait   # espera a que queden en marcha
    bash infrastructure/scripts/verify-dev-infra.sh   # SQL, TLS, autenticación y ACL del broker
+   ```
+
+   En PowerShell:
+
+   ```powershell
+   docker compose -f docker-compose.dev.yml --env-file .env up -d --wait
+   & "C:\Program Files\Git\bin\bash.exe" infrastructure/scripts/verify-dev-infra.sh
    ```
 
 3. Arrancar la aplicación, con una terminal por componente:
@@ -173,7 +188,7 @@ corren directamente en el equipo para poder depurarlos.
    .venv/Scripts/python -m home_energy_sim
 
    # Terminal 3, PWA: http://localhost:4200 (proxy de /api y /hubs al backend)
-   cd frontend && npm ci && npm start
+   cd frontend && npm ci && npm start         # PowerShell 5.1: cd frontend; npm ci; npm start
    ```
 
 4. Comprobar: `https://localhost:5001/api/v1/health` responde `{"sql":"ok","mqtt":"conectado",...}` y la PWA abre
@@ -195,6 +210,9 @@ dotnet run --project backend/src/HomeEnergy.Api --launch-profile https   # termi
 cd simulator && .venv/Scripts/python -m home_energy_sim                    # terminal 2
 cd frontend && npm start                                                  # terminal 3
 ```
+
+En PowerShell 5.1, las terminales 2 y 3 son `cd simulator; .venv/Scripts/python -m home_energy_sim` y
+`cd frontend; npm start`.
 
 ### Detener
 
@@ -223,7 +241,7 @@ aplican solas al arrancar el backend, y los datos viven en volúmenes con nombre
 1. Crear la configuración:
 
    ```bash
-   cp .env.example .env
+   cp .env.example .env                # PowerShell: Copy-Item .env.example .env
    ```
 
    - Cambie todas las contraseñas y `JWT_KEY`.
@@ -239,6 +257,12 @@ aplican solas al arrancar el backend, y los datos viven en volúmenes con nombre
 
    ```bash
    bash infrastructure/certs/generate-dev-certs.sh   # CA local y certificados del broker y de Nginx
+   ```
+
+   En PowerShell, `bash` abre WSL y falla con `execvpe(/bin/bash) failed`; llame a Git Bash por su ruta:
+
+   ```powershell
+   & "C:\Program Files\Git\bin\bash.exe" infrastructure/certs/generate-dev-certs.sh
    ```
 
    Para que el navegador confíe en la PWA, importe `infrastructure/certs/out/ca.crt` como autoridad de confianza.
@@ -259,10 +283,18 @@ curl --cacert infrastructure/certs/out/ca.crt https://localhost/api/v1/health   
 docker compose logs -f backend                     # registros de un servicio (Ctrl+C para salir)
 ```
 
-En Windows, el `curl` del sistema necesita además `--ssl-no-revoke`, porque la CA local no publica una lista de
-revocación. La PWA queda en `https://localhost`; si cambió `HTTPS_PORT`, agregue el puerto a la dirección (por
-ejemplo, `https://localhost:8443`), también en el comando anterior. Para verificar toda la instalación desde un clon limpio, ejecute
-`bash infrastructure/scripts/verify-cp24.sh` ([resultado registrado](docs/procedimientos/cp24-instalacion.md)).
+En PowerShell, use `curl.exe` (en Windows PowerShell 5.1, `curl` es un alias de `Invoke-WebRequest`) y agregue
+`--ssl-no-revoke`, porque la CA local no publica una lista de revocación:
+
+```powershell
+curl.exe --ssl-no-revoke --cacert infrastructure/certs/out/ca.crt https://localhost/api/v1/health
+```
+
+La PWA queda en `https://localhost`; si cambió `HTTPS_PORT`, agregue el puerto a la dirección (por ejemplo,
+`https://localhost:8443`), también en el comando anterior. Para verificar toda la instalación desde un clon limpio,
+ejecute `bash infrastructure/scripts/verify-cp24.sh` (en PowerShell,
+`& "C:\Program Files\Git\bin\bash.exe" infrastructure/scripts/verify-cp24.sh`;
+[resultado registrado](docs/procedimientos/cp24-instalacion.md)).
 
 ### Actualizar a una versión nueva
 
@@ -294,6 +326,9 @@ docker compose down -v
 | Punta a punta | `cd tests/e2e && npm ci && npx playwright install chromium && npx playwright test` | Infraestructura de desarrollo arriba y `.env` (incluidas las cuentas); arranca backend, PWA y simulador si no están corriendo |
 | Rendimiento (CP-12) | `node tests/load/cp12.mjs` | Infraestructura y backend arriba; ver [`tests/load/README.md`](tests/load/README.md) |
 | Instalación (CP-24) | `bash infrastructure/scripts/verify-cp24.sh` | Docker, Git, OpenSSL, curl y Python 3.10+; usa los puertos 8443 y 8081 |
+
+Desde PowerShell, el script de CP-24 se ejecuta con Git Bash por su ruta (ver
+[En Windows con PowerShell](#en-windows-con-powershell)) y `&&` se reemplaza por `;`.
 
 La integración continua (`.github/workflows/ci.yml`) ejecuta las tres primeras en cada push y falla si la cobertura
 de líneas del dominio (`HomeEnergy.Modules/*/BusinessLogic`, unitarias e integración juntas) baja del 80 %
