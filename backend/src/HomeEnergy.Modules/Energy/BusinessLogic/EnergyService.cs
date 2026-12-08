@@ -1,4 +1,5 @@
 using System.Globalization;
+using HomeEnergy.Modules.Billing.Repositories;
 using HomeEnergy.Modules.Energy.Models;
 using HomeEnergy.Modules.Energy.Repositories;
 using HomeEnergy.Modules.Simulation.Repositories;
@@ -9,7 +10,7 @@ namespace HomeEnergy.Modules.Energy.BusinessLogic;
 /// Consultas de consumo del hogar autenticado (RF-12, RF-13, RF-14, RF-28; XVI-F-4). Los períodos son días y meses
 /// locales de Costa Rica (UTC−6 fijo, RNF-10); sin sesión explícita solo se usa el contexto normal.
 /// </summary>
-public sealed class EnergyService(IConsumoRepository consumo, ISimulacionRepository simulaciones, TimeProvider timeProvider)
+public sealed class EnergyService(IConsumoRepository consumo, ISimulacionRepository simulaciones, TimeProvider timeProvider, ITarifaRepository tarifas)
 {
     /// <summary>Una lectura es vigente si se recibió hace menos de 15 s: tres intervalos de muestreo (RF-11).</summary>
     public const int VigenciaSegundos = 15;
@@ -29,7 +30,7 @@ public sealed class EnergyService(IConsumoRepository consumo, ISimulacionReposit
     {
         if (await ValidarAsync(hogarId, filtro, ct) is { } error)
             return error.Como<HistorialConsumo>();
-        var p = Periodo.De(filtro, Hoy());
+        var p = Periodo.De(filtro, await HoyAsync(hogarId, filtro.SesionSimulacionId, ct));
         var tramos = await consumo.SerieAsync(hogarId, p.EsDia ? "hora" : "dia", p.DesdeLocal, p.HastaLocal, filtro.DeviceId,
             filtro.SesionSimulacionId, ct);
         var porTramo = tramos.ToDictionary(t => t.Tramo, t => t.EnergiaKWh);
@@ -46,12 +47,34 @@ public sealed class EnergyService(IConsumoRepository consumo, ISimulacionReposit
             series.Sum(s => s.EnergiaKWh), series, Cobertura(inicio, fin, tramos)));
     }
 
+    /// <summary>
+    /// Costo estimado del período (RF-21): la energía es la misma del historial (misma consulta y filtros) y el precio el
+    /// de la tarifa vigente del hogar; sin tarifa el costo es nulo. Redondeo a céntimos de colón.
+    /// </summary>
+    public async Task<ResultadoConsulta<CostoConsumo>> CostoAsync(int hogarId, FiltroConsumo filtro, CancellationToken ct)
+    {
+        switch (await HistorialAsync(hogarId, filtro, ct))
+        {
+            case ResultadoConsulta<HistorialConsumo>.Ok { Valor: var h }:
+                var t = await tarifas.ObtenerAsync(hogarId, ct);
+                return new ResultadoConsulta<CostoConsumo>.Ok(new CostoConsumo(h.Periodo, h.DesdeUtc, h.HastaUtc, h.EnergiaKWh, t?.PrecioKWh,
+                    t is null ? null : Math.Round(h.EnergiaKWh * t.PrecioKWh, 2, MidpointRounding.AwayFromZero), t?.Proveedor, t?.Fuente,
+                    t?.FechaTarifa.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+            case ResultadoConsulta<HistorialConsumo>.Invalido i:
+                return new ResultadoConsulta<CostoConsumo>.Invalido(i.Errores);
+            case ResultadoConsulta<HistorialConsumo>.NoEncontrado n:
+                return new ResultadoConsulta<CostoConsumo>.NoEncontrado(n.Motivo);
+            default:
+                throw new InvalidOperationException();
+        }
+    }
+
     public async Task<ResultadoConsulta<ComparacionConsumo>> ComparacionAsync(int hogarId, FiltroConsumo filtro, CancellationToken ct)
     {
         // La comparación es entre dispositivos: un deviceId no la restringe, pero debe ser del hogar.
         if (await ValidarAsync(hogarId, filtro, ct) is { } error)
             return error.Como<ComparacionConsumo>();
-        var p = Periodo.De(filtro, Hoy());
+        var p = Periodo.De(filtro, await HoyAsync(hogarId, filtro.SesionSimulacionId, ct));
         var filas = await consumo.ComparacionAsync(hogarId, DateOnly.FromDateTime(p.DesdeLocal), DateOnly.FromDateTime(p.HastaLocal),
             filtro.SesionSimulacionId, ct);
         var total = filas.Where(f => !f.SinLecturas).Sum(f => f.EnergiaKWh);
@@ -92,7 +115,14 @@ public sealed class EnergyService(IConsumoRepository consumo, ISimulacionReposit
 
     private static DateTime Max(DateTime a, DateTime b) => DateTime.SpecifyKind(a > b ? a : b, DateTimeKind.Utc);
 
-    private DateOnly Hoy() => DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime + DesfaseLocal);
+    /// <summary>Día local por omisión: el actual o, en una demostración, el de su último instante virtual.</summary>
+    private async Task<DateOnly> HoyAsync(int hogarId, Guid? sesionId, CancellationToken ct)
+    {
+        var referencia = timeProvider.GetUtcNow().UtcDateTime;
+        if (sesionId is { } id && await simulaciones.ObtenerAsync(hogarId, id, ct) is { } sesion)
+            referencia = sesion.InstanteVirtualUtc ?? sesion.InicioVirtualUtc;
+        return DateOnly.FromDateTime(referencia + DesfaseLocal);
+    }
 
     private async Task<Falla?> ValidarAsync(int hogarId, FiltroConsumo filtro, CancellationToken ct)
     {

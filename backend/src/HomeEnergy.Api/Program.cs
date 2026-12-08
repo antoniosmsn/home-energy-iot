@@ -65,6 +65,9 @@ builder.Services.AddHostedService<HomeEnergy.Api.Workers.MonitorSensoresWorker>(
 builder.Services.AddScoped<IOperacionSensorRepository, OperacionSensorRepository>();
 builder.Services.AddScoped<HomeEnergy.Modules.Energy.Repositories.IConsumoRepository, HomeEnergy.Modules.Energy.Repositories.ConsumoRepository>();
 builder.Services.AddScoped<HomeEnergy.Modules.Energy.BusinessLogic.EnergyService>();
+builder.Services.AddScoped<HomeEnergy.Modules.Billing.Repositories.ITarifaRepository, HomeEnergy.Modules.Billing.Repositories.TarifaRepository>();
+builder.Services.AddScoped<HomeEnergy.Modules.Energy.Repositories.IRecomendacionRepository, HomeEnergy.Modules.Energy.Repositories.RecomendacionRepository>();
+builder.Services.AddScoped<HomeEnergy.Modules.Energy.BusinessLogic.RecomendacionesService>();
 builder.Services.AddScoped<InventarioSensores>();
 builder.Services.AddSingleton<EstadoSimulador>();
 builder.Services.AddHostedService<HomeEnergy.Api.Workers.PublicadorOperacionesWorker>();

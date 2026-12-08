@@ -41,6 +41,13 @@ public sealed class ConsumptionController(EnergyService energy) : ControllerBase
     public async Task<IActionResult> Comparison([FromQuery] ConsumoQuery q, CancellationToken ct) =>
         Resultado(await energy.ComparacionAsync(User.HogarId(), q.Filtro(), ct));
 
+    [HttpGet("cost")]
+    [ProducesResponseType<CostoConsumo>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Cost([FromQuery] ConsumoQuery q, CancellationToken ct) =>
+        Resultado(await energy.CostoAsync(User.HogarId(), q.Filtro(), ct));
+
     private IActionResult Resultado<T>(ResultadoConsulta<T> r)
     {
         switch (r)
