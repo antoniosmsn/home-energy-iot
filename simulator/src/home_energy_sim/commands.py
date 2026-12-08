@@ -76,6 +76,10 @@ class ProcesadorComandos:
             ack = error("comando vencido", control.estado_confirmado)
         elif msg["secuencia"] <= control.secuencia:
             ack = error(f"secuencia {msg['secuencia']} antigua (aplicada {control.secuencia})", control.estado_confirmado)
+        elif msg["accion"] == "encender" and control.bloqueado and msg.get("desbloqueo") is not True:
+            # Solo un encendido manual confirmado desbloquea: si el acuse del apagado por límite llegó tarde, el backend
+            # aún no sabe del bloqueo y podría haber creado un encendido por horario (RNF-13, H-031).
+            ack = error("equipo bloqueado por límite: el encendido requiere confirmar el desbloqueo", control.estado_confirmado)
         else:
             if msg["accion"] == "apagar":
                 control.estado_confirmado = False

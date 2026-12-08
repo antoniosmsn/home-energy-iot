@@ -25,7 +25,7 @@ public sealed class ComandosServiceTests
     public ComandosServiceTests() =>
         _service = new ComandosService(_repo, _canal, _notifier, new FakeTimeProvider(new DateTimeOffset(Ahora)), NullLogger<ComandosService>.Instance);
 
-    private static ComandoPorEnviar PorEnviar() => new(Id, 1, 7, null, 3, 5, "apagar", "manual", Ahora.AddSeconds(10));
+    private static ComandoPorEnviar PorEnviar() => new(Id, 1, 7, null, 3, 5, "apagar", "manual", Ahora.AddSeconds(10), false);
 
     private static CommandAckMensaje Ack(string resultado = "applied", int schema = 1, Guid? comando = null) =>
         new(schema, Guid.NewGuid(), comando ?? Id, 1, 7, null, 3, 5, resultado, false, Ahora, Ahora, null);
@@ -42,8 +42,8 @@ public sealed class ComandosServiceTests
         Assert.Equal(Id, ok.Comando.ComandoId);
         Assert.Equal(Id, _repo.EnvioPedido);
         var m = Assert.Single(_canal.Comandos);
-        Assert.Equal((Id, 1, 7, (Guid?)null, 3L, 5L, "apagar", "manual", Ahora.AddSeconds(10)),
-            (m.ComandoId, m.HogarId, m.DispositivoId, m.SesionSimulacionId, m.Revision, m.Secuencia, m.Accion, m.Origen, m.ExpiraUtc));
+        Assert.Equal((Id, 1, 7, (Guid?)null, 3L, 5L, "apagar", "manual", Ahora.AddSeconds(10), false),
+            (m.ComandoId, m.HogarId, m.DispositivoId, m.SesionSimulacionId, m.Revision, m.Secuencia, m.Accion, m.Origen, m.ExpiraUtc, m.Desbloqueo));
         var aviso = Assert.Single(_notifier.Comandos);
         Assert.Equal("pendiente", aviso.Evento.Estado);
     }

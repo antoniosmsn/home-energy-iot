@@ -5,7 +5,7 @@
   "description": "Sección XVI-G-4. El backend la reenvía con el mismo comandoId hasta el acuse o hasta expiraUtc (10 s reales). Python aplica solo secuencias nuevas por dispositivo y contexto.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "mensajeId", "comandoId", "hogarId", "dispositivoId", "sesionSimulacionId", "revision", "secuencia", "accion", "origen", "expiraUtc", "enviadoUtc"],
+  "required": ["schemaVersion", "mensajeId", "comandoId", "hogarId", "dispositivoId", "sesionSimulacionId", "revision", "secuencia", "accion", "origen", "desbloqueo", "expiraUtc", "enviadoUtc"],
   "properties": {
     "schemaVersion": { "const": 1 },
     "mensajeId": { "type": "string", "format": "uuid" },
@@ -17,6 +17,7 @@
     "secuencia": { "type": "integer", "minimum": 1 },
     "accion": { "enum": ["encender", "apagar"] },
     "origen": { "enum": ["manual", "horario", "limite"] },
+    "desbloqueo": { "type": "boolean", "description": "true solo en un encendido manual que la persona confirmó para un equipo bloqueado por límite (H-031). Python rechaza cualquier otro encendido mientras el equipo esté bloqueado." },
     "expiraUtc": { "type": "string", "format": "date-time", "pattern": "Z$" },
     "enviadoUtc": { "type": "string", "format": "date-time", "pattern": "Z$" }
   }

@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, inject, input, output, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Accion, ComandosApi } from '../../core/api/comandos.api';
@@ -113,6 +114,10 @@ export class ControlComponent {
   /** Si el aviso del hub se pierde (desconexión), se consulta el comando poco después de su vencimiento. */
   protected verificacionMs = 12_000;
   private temporizador?: ReturnType<typeof setTimeout>;
+  /** Cuenta los avisos que cambiaron el estado del equipo: una consulta que tardó no pisa uno llegado mientras tanto. */
+  private avisosEquipo = 0;
+  /** Estado del último aviso: el input `equipo` recién lo refleja en la siguiente detección de cambios del padre. */
+  private ultimoAviso: Pick<Dispositivo, 'estadoConfirmado' | 'bloqueadoPorLimite'> | null = null;
 
   protected readonly puedeOperar = computed(() => this.equipo().controlable && this.equipo().controlRemotoHabilitado);
   protected readonly ocupado = computed(() => !!this.pendiente() || this.confirmando() || !this.enLinea());
@@ -166,6 +171,15 @@ export class ControlComponent {
       this.programarVerificacion(r.comandoId, this.verificacionMs);
     } catch (err) {
       this.pendiente.set(null);
+      // La vista no sabía del bloqueo (se perdió el aviso del apagado por límite): se refleja y se pide confirmarlo.
+      if (accion === 'encender' && !confirmarDesbloqueo && err instanceof HttpErrorResponse && err.status === 409
+          && String(err.error?.type ?? '').endsWith('/requiere-confirmacion')) {
+        this.actualizado.emit({ ...this.equipo(), estadoConfirmado: false, bloqueadoPorLimite: true });
+        // Se abre el diálogo directamente: el equipo nuevo llega a esta vista en la siguiente detección de cambios.
+        this.confirmando.set(true);
+        queueMicrotask(() => this.botonConfirmar()?.nativeElement.focus());
+        return;
+      }
       this.aviso.set({ texto: leerProblema(err).titulo, tipo: 'error' });
     }
   }
@@ -181,9 +195,14 @@ export class ControlComponent {
     try {
       const c = await this.comandos.obtener(comandoId);
       if (c.estado !== 'pendiente') {
+        // La fila de la orden guarda lo que aplicó esa orden; el estado vigente y el bloqueo son los del equipo, que
+        // otra orden (p. ej. el apagado por límite) pudo cambiar después.
+        const antes = this.avisosEquipo;
+        const consultado = c.estado === 'confirmado' ? await this.dispositivos.obtener(c.dispositivoId) : this.equipo();
+        const actual = this.avisosEquipo === antes ? consultado : (this.ultimoAviso ?? this.equipo());
         this.aplicar({
           comandoId: c.comandoId, dispositivoId: c.dispositivoId, accion: c.accion, origen: c.origen, estado: c.estado,
-          estadoConfirmado: c.estadoConfirmado, bloqueadoPorLimite: this.equipo().bloqueadoPorLimite, contexto: 'normal',
+          estadoConfirmado: actual.estadoConfirmado, bloqueadoPorLimite: actual.bloqueadoPorLimite, contexto: 'normal',
         });
         return;
       }
@@ -197,8 +216,11 @@ export class ControlComponent {
   private aplicar(e: ComandoCambiado): void {
     const equipo = this.equipo();
     if (e.contexto !== 'normal' || e.dispositivoId !== equipo.dispositivoId) return;
-    if (e.estado === 'confirmado')
+    if (e.estado === 'confirmado') {
+      this.avisosEquipo++;
+      this.ultimoAviso = { estadoConfirmado: e.estadoConfirmado, bloqueadoPorLimite: e.bloqueadoPorLimite };
       this.actualizado.emit({ ...equipo, estadoConfirmado: e.estadoConfirmado, bloqueadoPorLimite: e.bloqueadoPorLimite });
+    }
     const p = this.pendiente();
     if (p?.comandoId === e.comandoId && RESULTADO[e.estado]) {
       clearTimeout(this.temporizador);

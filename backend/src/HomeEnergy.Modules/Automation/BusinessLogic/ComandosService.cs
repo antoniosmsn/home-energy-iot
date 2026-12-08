@@ -108,7 +108,7 @@ public sealed partial class ComandosService(
         try
         {
             await canal.PublicarComandoAsync(new DeviceCommandMensaje(1, Guid.NewGuid(), c.ComandoId, c.HogarId, c.DispositivoId, c.SesionSimulacionId,
-                c.Revision, c.Secuencia, c.Accion, c.Origen, DateTime.SpecifyKind(c.ExpiraUtc, DateTimeKind.Utc), Ahora), ct);
+                c.Revision, c.Secuencia, c.Accion, c.Origen, DateTime.SpecifyKind(c.ExpiraUtc, DateTimeKind.Utc), Ahora, c.Desbloqueo), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

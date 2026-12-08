@@ -24,7 +24,7 @@ public sealed record ComandoVencido(Guid ComandoId, int HogarId, int Dispositivo
 
 /// <summary>Comando pendiente por publicar (primer envío o reintento).</summary>
 public sealed record ComandoPorEnviar(Guid ComandoId, int HogarId, int DispositivoId, Guid? SesionSimulacionId, long Revision, long Secuencia, string Accion,
-    string Origen, DateTime ExpiraUtc);
+    string Origen, DateTime ExpiraUtc, bool Desbloqueo);
 
 /// <summary>Resultado de automation.PRC_COMANDO_ACUSE: CONFIRMADO | RECHAZADO | TARDIO | IGNORADO, con el estado del equipo después.</summary>
 public sealed record AcuseComando(string Resultado, Guid? ComandoId, int? HogarId, int? DispositivoId, Guid? SesionSimulacionId, string? Accion,
@@ -69,7 +69,8 @@ public sealed record DeviceCommandMensaje(
     string Accion,
     string Origen,
     DateTime ExpiraUtc,
-    DateTime EnviadoUtc);
+    DateTime EnviadoUtc,
+    bool Desbloqueo);
 
 /// <summary>energy/v1/devices/command-ack/{hogarId}/{dispositivoId} (Python → backend). Resultado: applied | error.</summary>
 public sealed record CommandAckMensaje(

@@ -17,10 +17,11 @@ from .test_manager import _config
 ACK = "energy/v1/devices/command-ack/"
 
 
-def _comando(accion="apagar", secuencia=1, origen="manual", dispositivo=7, sesion=None, comando=None, expira=INICIO + timedelta(seconds=10)):
+def _comando(accion="apagar", secuencia=1, origen="manual", dispositivo=7, sesion=None, comando=None, expira=INICIO + timedelta(seconds=10),
+             desbloqueo=False):
     return {"schemaVersion": 1, "mensajeId": str(uuid.uuid4()), "comandoId": comando or str(uuid.uuid4()), "hogarId": 1,
             "dispositivoId": dispositivo, "sesionSimulacionId": sesion, "revision": 1, "secuencia": secuencia, "accion": accion,
-            "origen": origen, "expiraUtc": iso_utc(expira), "enviadoUtc": iso_utc(INICIO)}
+            "origen": origen, "desbloqueo": desbloqueo, "expiraUtc": iso_utc(expira), "enviadoUtc": iso_utc(INICIO)}
 
 
 def _crear(publisher, manual_clock, modo="normal") -> SensorManager:
@@ -101,8 +102,21 @@ async def test_apagado_por_limite_bloquea_y_encender_desbloquea(manager, publish
     manager.handle_message(command_topic(1, 7), _comando("apagar", secuencia=1, origen="limite"))
     assert (control.encendido, control.bloqueado) == (False, True)
 
-    manager.handle_message(command_topic(1, 7), _comando("encender", secuencia=2))
+    manager.handle_message(command_topic(1, 7), _comando("encender", secuencia=2, desbloqueo=True))
     assert (control.encendido, control.bloqueado, control.secuencia) == (True, False, 2)
+
+
+async def test_encender_sin_desbloqueo_no_enciende_un_equipo_bloqueado(manager, publisher):
+    # El backend pudo no enterarse aún del bloqueo (acuse del apagado tardío) y crear un encendido por horario: el
+    # simulador, que sí aplicó el apagado por límite, no reenciende el equipo (RNF-13, CP-07).
+    control = manager.instances[7].control
+    manager.handle_message(command_topic(1, 7), _comando("apagar", secuencia=1, origen="limite"))
+    manager.handle_message(command_topic(1, 7), _comando("encender", secuencia=2, origen="horario"))
+
+    ack = _acuses(publisher)[-1]
+    assert (ack["resultado"], ack["estadoConfirmado"]) == ("error", False)
+    assert "bloqueado" in ack["error"]
+    assert (control.encendido, control.bloqueado, control.secuencia) == (False, True, 1)
 
 
 async def test_comando_de_demostracion_no_toca_la_instancia_normal(manager, publisher):

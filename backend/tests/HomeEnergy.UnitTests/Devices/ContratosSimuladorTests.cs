@@ -116,7 +116,7 @@ public sealed class ContratosSimuladorTests
     [Fact]
     public void Orden_de_encendido_publicada_tiene_los_campos_del_esquema()
     {
-        var mensaje = new DeviceCommandMensaje(1, Guid.NewGuid(), Guid.NewGuid(), 1, 7, null, 2, 3, "apagar", "manual", Instante.AddSeconds(10), Instante);
+        var mensaje = new DeviceCommandMensaje(1, Guid.NewGuid(), Guid.NewGuid(), 1, 7, null, 2, 3, "apagar", "manual", Instante.AddSeconds(10), Instante, false);
 
         Assert.Equal(Requeridas(Esquema("devices-command.v1.schema.json")), Claves(mensaje));
         Assert.Contains("\"sesionSimulacionId\":null", JsonSerializer.Serialize(mensaje, MedicionMensaje.JsonOptions));

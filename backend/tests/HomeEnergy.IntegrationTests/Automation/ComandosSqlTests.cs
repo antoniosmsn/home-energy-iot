@@ -23,7 +23,7 @@ public sealed class ComandosSqlTests(SqlServerFixture sql)
         bool? EstadoConfirmado, bool BloqueadoPorLimite);
 
     public sealed record PorEnviar(Guid ComandoId, int HogarId, int DispositivoId, Guid? SesionSimulacionId, long Revision, long Secuencia, string Accion,
-        string Origen, DateTime ExpiraUtc);
+        string Origen, DateTime ExpiraUtc, bool Desbloqueo);
 
     internal static async Task<int> EquipoControlableAsync(string cs, bool control = true)
     {
@@ -274,6 +274,8 @@ public sealed class ComandosSqlTests(SqlServerFixture sql)
         var s = await SolicitarAsync(cs, tv, "encender", T0, desbloqueo: true);
         Assert.Equal("CREADO", s.Resultado);
         Assert.Equal((false, true, 0L), await EquipoAsync(cs, tv)); // sin acuse sigue bloqueado
+        // La orden publicada dice que es un desbloqueo confirmado: el simulador rechaza cualquier otro encendido bloqueado.
+        Assert.True(Assert.Single(await PorEnviarAsync(cs, T0)).Desbloqueo);
 
         await AcusarAsync(cs, s.ComandoId!.Value, tv, 1, "applied", true, T0.AddSeconds(1));
 
