@@ -81,6 +81,15 @@ comprobar() {
   hsts_esperado=$(grep -E '^HSTS_MAX_AGE=' .env | cut -d= -f2 || true)
   hsts=$(curl -sS "${TLS[@]}" -o "$DIR/descarte" -D - "$BASE/login" | tr -d '\r' | grep -i '^strict-transport-security:' | cut -d' ' -f2- || true)
   if [ -n "$hsts_esperado" ] && [ "$hsts" = "max-age=$hsts_esperado" ]; then ok "HSTS según el .env ($hsts)"; else falla "HSTS: «$hsts», esperado max-age=${hsts_esperado:-?}"; fi
+  # Un archivo estático inexistente es 404 (antes devolvía index.html con 200 y el navegador lo tomaba por JavaScript).
+  falta=$(curl -sS "${TLS[@]}" -o "$DIR/descarte" -w '%{http_code}' "$BASE/main-NOEXISTE.js" || true)
+  if [ "$falta" = 404 ]; then ok "archivo estático inexistente → 404"; else falla "archivo estático inexistente: $falta"; fi
+  # Los archivos con hash se guardan un año (immutable) y viajan comprimidos; index.html no se guarda.
+  principal=$(curl -fsS "${TLS[@]}" "$BASE/" | grep -oE 'main-[A-Z0-9]+\.js' | head -1 || true)
+  cab=$(curl -sS "${TLS[@]}" -H 'Accept-Encoding: gzip' -o "$DIR/descarte" -D - "$BASE/$principal" | tr -d '\r' | tr 'A-Z' 'a-z' || true)
+  if [ -n "$principal" ] && grep -q '^cache-control: public, max-age=31536000, immutable$' <<<"$cab" && grep -q '^content-encoding: gzip$' <<<"$cab"      && grep -q '^content-security-policy:' <<<"$cab"; then ok "$principal: immutable, gzip y encabezados de seguridad"; else falla "caché o compresión de «$principal»: $(grep -E '^(cache-control|content-encoding):' <<<"$cab" | tr '\n' ' ')"; fi
+  indice=$(curl -sS "${TLS[@]}" -o "$DIR/descarte" -D - "$BASE/index.html" | tr -d '\r' | grep -i '^cache-control:' || true)
+  if [ "${indice,,}" = "cache-control: no-cache" ]; then ok "index.html sin caché"; else falla "index.html: «$indice»"; fi
   redir=$(curl -sS -o "$DIR/descarte" -w '%{http_code} %{redirect_url}' "http://localhost:$HTTP_PORT/devices" || true)
   if [ "$redir" = "301 $BASE/devices" ]; then ok "HTTP solo redirige a HTTPS ($redir)"; else falla "redirección HTTP: $redir"; fi
 }
@@ -95,6 +104,16 @@ dc up -d --wait --wait-timeout 600 >/dev/null 2>&1 || { falla "el stack no volvi
 comprobar "tras reiniciar"
 "$PY" "$REPO/infrastructure/scripts/cp24_api.py" "$BASE" "$CA" "$DIR/estado.json" persistencia || falla "persistencia de datos"
 if [ "$(sql "SELECT CONVERT(varchar(23), MAX(AplicadoUtc), 126) FROM dbo.SchemaVersion")" = "$aplicado" ]; then ok "no se reaplicaron migraciones"; else falla "las migraciones cambiaron tras reiniciar"; fi
+
+echo "6. Recrear solo el backend: Nginx vuelve a resolver su dirección sin reiniciar el frontend"
+dc up -d --no-deps --force-recreate --wait --wait-timeout 300 backend >/dev/null 2>&1 || falla "el backend recreado no quedó sano"
+salud=""
+for _ in $(seq 1 15); do
+  salud=$(curl -sS "${TLS[@]}" -o "$DIR/descarte" -w '%{http_code}' "$BASE/api/v1/health" || true)
+  [ "$salud" = 200 ] && break
+  sleep 2
+done
+if [ "$salud" = 200 ]; then ok "health por Nginx tras recrear el backend"; else falla "health tras recrear el backend: $salud"; fi
 
 echo
 if [ "$fallos" -eq 0 ]; then echo "CP-24 aprobado"; else echo "CP-24 con $fallos fallo(s)"; exit 1; fi
