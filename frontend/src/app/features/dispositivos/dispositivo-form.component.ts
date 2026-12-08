@@ -9,7 +9,11 @@ import { formatearFechaCR, formatearNumero } from '../../core/format/formato-cr'
 import { IconoComponent } from '../../shared/icono.component';
 import { ConectividadService } from '../../core/offline/conectividad.service';
 import { ConsumoRealtimeService } from '../../core/realtime/consumo-realtime.service';
+import { ComandosComponent } from './comandos.component';
+import { ControlComponent } from './control.component';
 import { EscenarioComponent } from './escenario.component';
+import { HorariosComponent } from './horarios.component';
+import { LimiteComponent } from './limite.component';
 import { estadoSensor } from './estado-sensor';
 
 const PERIODOS = /^\s*\d{2}:\d{2}-\d{2}:\d{2}(\s*,\s*\d{2}:\d{2}-\d{2}:\d{2})*\s*$/;
@@ -17,11 +21,12 @@ type Campo = 'nombre' | 'tipoId' | 'habitacion' | 'perfil.potenciaBaseW' | 'perf
 
 /**
  * Alta (`/devices/new`) y detalle/edición (`/devices/:id`) de un equipo (RF-04 a RF-07, CU-03/04). El alta básica pide
- * nombre, tipo y habitación y muestra los valores sugeridos; el perfil se personaliza aparte.
+ * nombre, tipo y habitación y muestra los valores sugeridos; el perfil se personaliza aparte. El detalle agrega el
+ * control (RF-24, RF-25), el límite diario (RF-17), los horarios (RF-23) y el historial de órdenes (RF-31).
  */
 @Component({
   selector: 'app-dispositivo-form',
-  imports: [ReactiveFormsModule, RouterLink, IconoComponent, EscenarioComponent],
+  imports: [ReactiveFormsModule, RouterLink, IconoComponent, EscenarioComponent, ControlComponent, LimiteComponent, HorariosComponent, ComandosComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <a routerLink="/devices" class="btn-texto -ml-2"><app-icono nombre="atras" [tamano]="18" />Equipos</a>
@@ -50,11 +55,17 @@ type Campo = 'nombre' | 'tipoId' | 'habitacion' | 'perfil.potenciaBaseW' | 'perf
           </div>
           <div>
             <dt class="text-xs font-medium text-slate-600">Control remoto</dt>
-            <dd class="mt-1 text-sm">{{ e.protegido ? 'No disponible (equipo protegido)' : e.controlable ? (e.controlRemotoHabilitado ? 'Habilitado' : 'Deshabilitado') : 'No admite' }}</dd>
+            <dd class="mt-1 text-sm">{{ e.controlable ? (e.controlRemotoHabilitado ? 'Habilitado' : 'Deshabilitado') : 'No admite' }}</dd>
           </div>
         </dl>
-        <div class="mt-4">
+        <div class="mt-4 space-y-4">
+          <app-control [equipo]="e" (actualizado)="equipo.set($event)" />
+          @if (!cargando()) {
+            <app-limite [equipo]="e" [sugerido]="limiteSugerido()" (actualizado)="equipo.set($event)" />
+          }
           <app-escenario [equipo]="e" (actualizado)="escenarioAplicado($event)" />
+          <app-horarios [equipo]="e" />
+          <app-comandos [dispositivoId]="e.dispositivoId" />
         </div>
       }
 
@@ -227,6 +238,11 @@ export class DispositivoFormComponent {
   /** Un tipo sin perfil sugerido exige valores propios; al editar el perfil siempre está visible. */
   protected readonly perfilObligatorio = computed(() => this.id() !== null || (this.tipo() !== null && !this.tipo()!.periodosUso));
   protected readonly perfilVisible = computed(() => this.perfilObligatorio() || this.personalizar());
+  /** Límite sugerido del tipo del equipo (RF-16), con su fuente. */
+  protected readonly limiteSugerido = computed(() => {
+    const t = this.tipos().find((x) => x.tipoId === this.equipo()?.tipoId);
+    return t?.limiteSugeridoKWh != null ? { kWh: t.limiteSugeridoKWh, fuente: t.fuente } : null;
+  });
 
   protected readonly sensor = estadoSensor;
   /** El cambio de escenario sube la revisión y deja el sensor pendiente hasta que el simulador lo confirme (RF-32). */

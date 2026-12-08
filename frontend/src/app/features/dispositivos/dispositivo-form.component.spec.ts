@@ -84,7 +84,7 @@ describe('DispositivoFormComponent (detalle)', () => {
   const detalle = (dispositivoId: number, nombre: string) => ({
     dispositivoId, nombre, tipoId: 1, tipo: 'Refrigeradora', habitacion: 'Cocina', controlRemotoHabilitado: false, protegido: true, controlable: false,
     estadoConfirmado: null, estadoSensor: 'activo', revision: 3, ultimaLecturaUtc: null,
-    perfil: { potenciaBaseW: 150, variacionPct: 10, periodosUso: '00:00-24:00', escenario: 'normal' }, limite: null,
+    perfil: { potenciaBaseW: 150, variacionPct: 10, periodosUso: '00:00-24:00', escenario: 'normal' }, limite: null, apagadoAutomatico: false, bloqueadoPorLimite: false,
   });
 
   it('al pasar de un equipo a otro carga y edita el nuevo', async () => {
@@ -153,5 +153,25 @@ describe('DispositivoFormComponent (detalle)', () => {
     harness.detectChanges();
     expect(el.textContent).not.toContain('Pendiente');
     expect(el.textContent).toContain('Activo');
+  });
+
+  it('el detalle incluye control, límite con el sugerido, horarios e historial de órdenes', async () => {
+    const { RouterTestingHarness } = await import('@angular/router/testing');
+    TestBed.configureTestingModule({
+      providers: [provideRouter([{ path: 'devices/:id', component: DispositivoFormComponent }]), provideHttpClient(), provideHttpClientTesting()],
+    });
+    const http = TestBed.inject(HttpTestingController);
+    const harness = await RouterTestingHarness.create();
+    const nav = harness.navigateByUrl('/devices/1');
+    await esperar();
+    http.expectOne('/api/v1/device-types').flush(tipos);
+    http.expectOne('/api/v1/devices/1').flush(detalle(1, 'Refri'));
+    await nav;
+    await esperar();
+    harness.detectChanges();
+    const el = harness.routeNativeElement!;
+
+    for (const id of ['control-titulo', 'limite-titulo', 'horarios-titulo', 'comandos-titulo']) expect(el.querySelector(`#${id}`)).not.toBeNull();
+    expect(el.querySelector('#limite-titulo')!.closest('section')!.textContent).toContain('1,5 kWh');
   });
 });

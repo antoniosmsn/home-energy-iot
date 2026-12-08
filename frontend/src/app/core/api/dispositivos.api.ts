@@ -30,6 +30,10 @@ export class DispositivosApi {
   crear = (d: DispositivoSolicitud) => firstValueFrom(this.http.post<Dispositivo>('/api/v1/devices', d));
   actualizar = (id: number, d: DispositivoSolicitud & { revision: number }) => firstValueFrom(this.http.put<Dispositivo>(`/api/v1/devices/${id}`, d));
   actualizarPerfil = (id: number, p: PerfilSolicitud) => firstValueFrom(this.http.put<PerfilActualizado>(`/api/v1/devices/${id}/profile`, p));
+  guardarLimite = (id: number, l: { kWhDiarios: number; fuente: string | null }) =>
+    firstValueFrom(this.http.put<Dispositivo>(`/api/v1/devices/${id}/limit`, l));
+  guardarControl = (id: number, c: { controlRemotoHabilitado: boolean; apagadoAutomatico: boolean }) =>
+    firstValueFrom(this.http.put<Dispositivo>(`/api/v1/devices/${id}/control`, c));
   eliminar = (id: number) => firstValueFrom(this.http.delete<void>(`/api/v1/devices/${id}`));
   tipos = () => firstValueFrom(this.http.get<TipoDispositivo[]>('/api/v1/device-types'));
   perfil = () => firstValueFrom(this.http.get<PerfilUsuario>('/api/v1/me'));

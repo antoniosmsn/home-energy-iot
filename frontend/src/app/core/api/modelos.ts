@@ -38,6 +38,10 @@ export interface Dispositivo {
   ultimaLecturaUtc: string | null;
   perfil: Perfil & { escenario: string };
   limite: { kWhDiarios: number; fuente: string | null } | null;
+  /** Apagado automático al superar el límite (RF-25); nunca en un tipo protegido. */
+  apagadoAutomatico: boolean;
+  /** Se apagó por límite hoy: encenderlo exige confirmación explícita (RF-25). */
+  bloqueadoPorLimite: boolean;
 }
 
 export interface DispositivoSolicitud {
