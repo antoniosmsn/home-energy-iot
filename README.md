@@ -71,20 +71,29 @@ La fase de cierre (v1.0) empaquetó el sistema y midió su calidad:
 - **Instalación desde un clon limpio (CP-24): aprobada.** El script `infrastructure/scripts/verify-cp24.sh`
   comprueba salud, migraciones, TLS, puertos publicados, rutas de Nginx, HSTS y el WebSocket del hub por WSS.
   También verifica que los datos se conserven al reiniciar. La última ejecución aprobada fue sobre el commit
-  `cac28a5` ([resultado](docs/procedimientos/cp24-instalacion.md)).
+  `8f074be` ([resultado](docs/procedimientos/cp24-instalacion.md)).
 - **Reapertura sin conexión (RNF-12).** Si no hay red o el servidor no responde, `/login` ofrece «Ver información
   guardada (solo lectura)». El modo muestra solo Inicio y Consumo, sin acciones ni consultas al servidor, y un
   rechazo de la sesión (401) borra la copia (H-032).
 - **Calidad medida** ([detalle](docs/calidad.md)):
   - La cobertura de líneas del dominio es de 91,3 %, y la integración continua falla si baja del 80 %.
   - OWASP ZAP no reporta hallazgos de riesgo medio ni alto después de endurecer la CSP.
-  - Lighthouse, en emulación móvil, da 100 de rendimiento y 100 de accesibilidad en `/login`, y 92 y 100 en Inicio.
+  - Lighthouse, en emulación móvil, da 100 de rendimiento y 100 de accesibilidad tanto en `/login` como en Inicio
+    (en v1.0, Inicio tenía 92 de rendimiento por el desplazamiento de diseño, que se corrigió en v1.0.1).
 
 **Verificación final de v1.0** ([registro](docs/calidad.md#verificación-final-de-v10)). Pasaron las 444 pruebas
 del backend, las 81 del simulador y las 144 de la PWA, y la integración continua quedó en verde. De las 12 pruebas
 de punta a punta, 11 pasaron en la corrida completa. La que falló, «la sesión se conserva al recargar», coincidió
 con el primer arranque del servidor de desarrollo después de limpiar su caché. Al repetir tres veces las pruebas de
 ese incremento, pasaron las 12 ejecuciones.
+
+**Correcciones de v1.0.1** ([detalle](docs/calidad.md#correcciones-de-v101)). Después de publicar v1.0 se corrigieron
+los problemas menores que había dejado registrados la revisión final. La sesión ya no se pierde si la página se
+recarga a mitad de la renovación (H-034). Nginx encuentra el backend aunque se recree con otra dirección, responde
+404 a los archivos estáticos que no existen y comprime y guarda en caché los archivos con hash. Inicio ya no desplaza
+la lista de equipos mientras carga. También se corrigieron cuatro detalles de horarios, comandos y demostraciones
+del incremento 3 (H-035). Con estas correcciones pasaron las 452 pruebas del backend, las 81 del simulador, las 148
+de la PWA y las 12 de punta a punta en la primera corrida, y CP-24 volvió a aprobarse.
 
 En la [matriz de trazabilidad](docs/trazabilidad.md), 46 requerimientos figuran como cubiertos y 4 como parciales,
 porque dependen de pruebas que no se pueden automatizar:

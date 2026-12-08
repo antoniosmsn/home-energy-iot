@@ -1,9 +1,10 @@
-# Calidad medida (fase 4, v1.0)
+# Calidad medida (fase 4, v1.0, y correcciones de v1.0.1)
 
 Este documento registra las tres mediciones de calidad de la fase de cierre: la cobertura del dominio (RNF-13), el
 análisis de seguridad con OWASP ZAP y la auditoría de Lighthouse de la PWA (RNF-12, CP-23). Los indicadores y sus
 metas provienen de la Tabla XVIII del paper. Todos los valores de esta página son resultados reales del 8 de diciembre
-de 2026; para repetirlos basta con seguir los comandos de cada sección.
+de 2026; para repetirlos basta con seguir los comandos de cada sección. La última sección resume las correcciones
+menores que se hicieron después de publicar v1.0 y cómo se verificaron.
 
 ## Cobertura de líneas del dominio (RNF-13)
 
@@ -76,16 +77,17 @@ instalar la CA de desarrollo en el sistema ni ignorar otros errores de TLS.
 | Página | Rendimiento | Accesibilidad | Buenas prácticas | Meta (Tabla XVIII) |
 |---|---|---|---|---|
 | `/login` | 100 | 100 | 96 | ≥ 80 en rendimiento y accesibilidad |
-| Inicio (`/home`) | 92 | 100 | 100 | ≥ 80 en rendimiento y accesibilidad |
+| Inicio (`/home`) | 100 | 100 | 100 | ≥ 80 en rendimiento y accesibilidad |
 
 **Resultado: cumple la meta.** Observaciones:
 
 - En `/login`, «buenas prácticas» descuenta el 401 de `/api/v1/auth/refresh` que el navegador muestra en la consola.
   Es el intento esperado de recuperar la sesión cuando no la hay.
-- El desplazamiento de diseño acumulado (CLS) de Inicio varió entre ejecuciones: 0,331 con la CSP anterior, cuando
-  el rendimiento fue de 84, y entre 0,126 y 0,178 después; la medición registrada tiene 0,178. Lighthouse atribuye el desplazamiento a la sección
-  «Equipos por consumo», que baja cuando aparecen las tarjetas de costo y el gráfico del día. Como el puntaje
-  supera la meta, la corrección queda como mejora pendiente: reservar el espacio de esas tarjetas mientras cargan.
+- En v1.0, el desplazamiento de diseño acumulado (CLS) de Inicio varió entre 0,126 y 0,331 según la ejecución, y el
+  rendimiento registrado fue de 92. Lighthouse lo atribuía a la sección «Equipos por consumo», que bajaba cuando
+  aparecían las tarjetas de costo y el gráfico del día. En v1.0.1 esas tarjetas reservan su altura mientras cargan,
+  muestran un aviso en el mismo espacio si fallan y las recomendaciones, cuya cantidad varía, pasaron debajo de la
+  lista. La medición actual, sobre el commit `8f074be`, da un CLS de 0,015 y un rendimiento de 100.
 
 Los puntajes están en [`calidad/lighthouse-puntajes.json`](calidad/lighthouse-puntajes.json). La auditoría manual en
 Chrome de computadora y la instalación en dispositivos forman parte de CP-23 y siguen pendientes
@@ -110,4 +112,40 @@ arranque del servidor de desarrollo de la PWA, justo después de borrar su cach�
 de la sesión que siguió a la recarga quedó abortada en el navegador. Si el servidor ya había rotado la cookie, el
 navegador no recibió la nueva y las renovaciones siguientes respondieron 401. Las pruebas de ese incremento se
 repitieron tres veces y pasaron las 12 ejecuciones. Que una recarga a mitad de la renovación haga perder la sesión
-queda registrado como limitación conocida de la rotación de un solo uso.
+quedó registrado como limitación conocida de la rotación de un solo uso y se corrigió en v1.0.1 (ver la última
+sección).
+
+## Correcciones de v1.0.1
+
+Después de publicar v1.0 se corrigieron los problemas menores que la revisión final había dejado registrados. Cada
+corrección empezó con una prueba que falló antes del cambio y pasó después:
+
+| Problema | Corrección | Prueba |
+|---|---|---|
+| Una recarga a mitad de la renovación de la sesión hacía perderla (la limitación descrita arriba) | El secreto anterior sirve durante 30 s para repetir la misma rotación y recibe la misma cookie nueva, porque el secreto nuevo se deriva del anterior con HMAC y una clave del servidor (migración 0029, H-034) | `Refresh_repetido_con_el_secreto_anterior_dentro_de_30_s_devuelve_la_misma_cookie_nueva` y dos pruebas del SP |
+| Al recrear solo el backend, Nginx respondía 502 hasta reiniciar el frontend | Nginx resuelve `backend` con el DNS de Docker en cada solicitud (`resolver` y `proxy_pass` con variable) | CP-24, comprobación j |
+| Un archivo estático inexistente devolvía `index.html` con 200 | Las extensiones de archivos estáticos responden 404 si el archivo no existe | CP-24, comprobación i |
+| Sin compresión ni caché larga para los archivos con hash | gzip para texto y `Cache-Control: public, max-age=31536000, immutable` para los archivos con hash | CP-24, comprobación i |
+| Al terminar el modo de información guardada, una consulta tardía salía sin token y podía llevar a `/login?motivo=sesion` | La caché de lecturas nunca consulta al servidor sin sesión | Prueba de `ModoGuardadoService` |
+| Desplazamiento de diseño en Inicio | Ver la sección de Lighthouse | Tres pruebas de `InicioComponent` y Lighthouse |
+| `generate-dev-certs.sh` conservaba certificados firmados por una CA anterior | Reemite el certificado si no lo firma la CA vigente o no corresponde a su clave; `web.key` queda en 600 | `infrastructure/scripts/tests/test_generate_dev_certs.py` |
+| La copia de demostración de un equipo bloqueado por límite quedaba apagada toda la demostración | La copia empieza encendida y sin bloqueo (migración 0030, H-035) | `Copia_de_un_equipo_bloqueado_por_limite_empieza_encendida_y_sin_bloqueo` |
+| Borrar un horario borraba las ejecuciones de las demostraciones, y borrar la cuenta podía dejarlas huérfanas | Se conservan las de las demostraciones y se borran con las sesiones del hogar | `Eliminar_un_horario_conserva_las_ejecuciones_de_las_demostraciones_y_eliminar_la_cuenta_las_borra` |
+| No se podía pausar un horario con el control remoto deshabilitado (422) | Pausar un horario existente no exige el control remoto; reactivarlo sí | `Pausar_un_horario_con_el_control_remoto_deshabilitado_se_permite_y_reactivarlo_no` |
+| Reutilizar el propio `requestId` sobre un equipo ajeno daba 409 en vez de 404 | Primero se comprueba que el equipo sea del hogar | `Mismo_requestId_sobre_un_equipo_ajeno_o_eliminado_es_no_encontrado_y_no_conflicto` |
+
+Verificación del 8 de diciembre de 2026 con las correcciones:
+
+| Suite | Resultado |
+|---|---|
+| Backend (unitarias e integración) | 452 de 452 |
+| Simulador | 81 de 81 |
+| Scripts (`infrastructure/scripts/tests`) | 7 de 7; la prueba de permisos de archivo se omite en Windows y corre en la integración continua |
+| PWA | 148 de 148 |
+| Punta a punta (Playwright, 12 pruebas) | 12 de 12 en la primera corrida completa, incluida «la sesión se conserva al recargar la página» |
+| Instalación desde un clon limpio (CP-24) | Aprobada sobre `8f074be`, con las comprobaciones nuevas i y j ([resultado](procedimientos/cp24-instalacion.md)) |
+| Lighthouse | `/login` 100/100, Inicio 100/100 en rendimiento y accesibilidad, sin violaciones de CSP y con el hub por WSS |
+
+El margen de 30 s tiene un costo de seguridad acotado: quien robe el secreto anterior y lo use dentro de esos 30 s
+obtiene la misma sesión que la persona usuaria. Pasado el margen, o después de otra rotación, el secreto anterior ya
+no sirve.
