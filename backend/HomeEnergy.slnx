@@ -1,8 +1,10 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/HomeEnergy.DataAccess/HomeEnergy.DataAccess.csproj" />
+    <Project Path="src/HomeEnergy.Modules/HomeEnergy.Modules.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/HomeEnergy.IntegrationTests/HomeEnergy.IntegrationTests.csproj" />
+    <Project Path="tests/HomeEnergy.UnitTests/HomeEnergy.UnitTests.csproj" />
   </Folder>
 </Solution>

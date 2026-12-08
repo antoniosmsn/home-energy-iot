@@ -9,7 +9,7 @@
     <PackageReference Include="Dapper" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\HomeEnergy.DataAccess\HomeEnergy.DataAccess.csproj" />
+    <ProjectReference Include="..\..\src\HomeEnergy.Modules\HomeEnergy.Modules.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

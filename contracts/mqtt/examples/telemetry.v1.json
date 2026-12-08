@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "mensajeId": "3f2b8c1e-5a4d-4e6f-9b7a-1c2d3e4f5a6b",
+  "hogarId": 1,
+  "dispositivoId": 1,
+  "sesionSimulacionId": null,
+  "revision": 1,
+  "instanteUtc": "2026-12-07T18:00:00Z",
+  "potenciaW": 1000,
+  "enviadoUtc": "2026-12-07T18:00:00.120Z"
+}

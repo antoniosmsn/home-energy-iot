@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/antoniosmsn/home-energy-iot/contracts/mqtt/telemetry.v1.schema.json",
+  "title": "Medición de telemetría v1 (energy/v1/telemetry/{hogarId}/{dispositivoId})",
+  "description": "Sección XVI-G-2 del paper. Python publica; el backend valida, persiste y calcula la energía.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "mensajeId", "hogarId", "dispositivoId", "sesionSimulacionId", "revision", "instanteUtc", "potenciaW", "enviadoUtc"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "mensajeId": { "type": "string", "format": "uuid" },
+    "hogarId": { "type": "integer", "minimum": 1 },
+    "dispositivoId": { "type": "integer", "minimum": 1 },
+    "sesionSimulacionId": { "type": ["string", "null"], "format": "uuid", "description": "null = contexto normal" },
+    "revision": { "type": "integer", "minimum": 0 },
+    "instanteUtc": { "type": "string", "format": "date-time", "pattern": "Z$" },
+    "recibidoVirtualSec": { "type": "number", "minimum": 0, "description": "Opcional: segundos desde el inicio virtual (demostración)" },
+    "potenciaW": { "type": "number", "minimum": 0, "maximum": 999999.99 },
+    "enviadoUtc": { "type": "string", "format": "date-time", "pattern": "Z$" }
+  }
+}
