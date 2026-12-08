@@ -149,3 +149,9 @@ Verificación del 8 de diciembre de 2026 con las correcciones:
 El margen de 30 s tiene un costo de seguridad acotado: quien robe el secreto anterior y lo use dentro de esos 30 s
 obtiene la misma sesión que la persona usuaria. Pasado el margen, o después de otra rotación, el secreto anterior ya
 no sirve.
+
+Queda un caso residual, señalado en la revisión con Codex. Dos pestañas renuevan a la vez con el mismo secreto y,
+antes de que llegue la segunda respuesta, una tercera pestaña vuelve a rotar la cookie. Si esa segunda respuesta
+llega de última, el navegador se queda con un secreto que ya fue reemplazado y que solo sirve 30 s más; la siguiente
+renovación pide iniciar sesión. Exige tres renovaciones cruzadas en pocos segundos y su efecto es el mismo que tenía
+cualquier renovación cruzada en v1.0, así que se acepta en lugar de guardar una cadena de secretos.
