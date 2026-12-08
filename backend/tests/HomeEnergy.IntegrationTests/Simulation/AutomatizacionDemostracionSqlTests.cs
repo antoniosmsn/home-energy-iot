@@ -58,6 +58,33 @@ public sealed class AutomatizacionDemostracionSqlTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task Copia_de_un_equipo_bloqueado_por_limite_empieza_encendida_y_sin_bloqueo()
+    {
+        // El bloqueo es del día real; la demostración es otro día y la PWA no tiene control dentro de ella, así que la
+        // copia de un equipo apagado por límite no puede quedar apagada toda la demostración.
+        var cs = await MigratedDatabase.CreateAsync(sql, withDevSeed: true);
+        var tv = await ComandosSqlTests.EquipoControlableAsync(cs);
+        var apagado = await ComandosSqlTests.EquipoControlableAsync(cs);
+        await using (var c = new SqlConnection(cs))
+            await c.ExecuteAsync("""
+                UPDATE devices.Dispositivo SET EstadoConfirmado = 0, BloqueadoPorLimite = 1 WHERE DispositivoId = @tv;
+                UPDATE devices.Dispositivo SET EstadoConfirmado = 0 WHERE DispositivoId = @apagado;
+                """, new { tv, apagado });
+
+        var sesion = await SesionAsync(cs, tv);
+
+        Assert.Equal((true, false), (await EscalarAsync<bool>(cs, "SELECT EstadoConfirmado FROM simulation.DispositivoSimulacion WHERE SesionSimulacionId = @sesion", new { sesion }),
+            await EscalarAsync<bool>(cs, "SELECT BloqueadoPorLimite FROM simulation.DispositivoSimulacion WHERE SesionSimulacionId = @sesion", new { sesion })));
+        var normal = await ComandosSqlTests.EquipoAsync(cs, tv);
+        Assert.Equal(((bool?)false, true), (normal.Estado, normal.Bloqueado));
+        // Un equipo apagado sin bloqueo conserva su estado en la copia.
+        await using (var c = new SqlConnection(cs))
+            await c.ExecuteAsync("UPDATE simulation.SesionSimulacion SET Estado = N'cerrada' WHERE SesionSimulacionId = @sesion", new { sesion });
+        var sesion2 = await SesionAsync(cs, apagado);
+        Assert.False(await EscalarAsync<bool>(cs, "SELECT EstadoConfirmado FROM simulation.DispositivoSimulacion WHERE SesionSimulacionId = @sesion2", new { sesion2 }));
+    }
+
+    [Fact]
     public async Task CP20_alerta_y_apagado_de_la_demostracion_no_tocan_el_normal()
     {
         var cs = await MigratedDatabase.CreateAsync(sql, withDevSeed: true);

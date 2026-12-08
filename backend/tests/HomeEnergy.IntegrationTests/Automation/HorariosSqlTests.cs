@@ -55,6 +55,50 @@ public sealed class HorariosSqlTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task Pausar_un_horario_con_el_control_remoto_deshabilitado_se_permite_y_reactivarlo_no()
+    {
+        var cs = await MigratedDatabase.CreateAsync(sql, withDevSeed: true);
+        var tv = await ComandosSqlTests.EquipoControlableAsync(cs);
+        var h = await GuardarAsync(cs, tv, "encender", Todos, new TimeSpan(7, 0, 0));
+        await using var c = new SqlConnection(cs);
+        await c.ExecuteAsync("UPDATE devices.Dispositivo SET ControlRemotoHabilitado = 0 WHERE DispositivoId = @tv", new { tv });
+
+        var pausa = await GuardarAsync(cs, tv, "apagar", Lunes, new TimeSpan(9, 0, 0), activo: false, horarioId: h.HorarioId);
+
+        Assert.Equal("OK", pausa.Resultado);
+        Assert.Equal(("apagar", Lunes, new TimeSpan(9, 0, 0), false), await c.QuerySingleAsync<(string, byte, TimeSpan, bool)>(
+            "SELECT Accion, DiasSemana, Hora, Activo FROM automation.Horario WHERE HorarioId = @id", new { id = h.HorarioId }));
+        // Reactivarlo sí exige el control remoto.
+        Assert.Equal("NO_CONTROLABLE", (await GuardarAsync(cs, tv, "encender", Todos, new TimeSpan(7, 0, 0), horarioId: h.HorarioId)).Resultado);
+    }
+
+    [Fact]
+    public async Task Eliminar_un_horario_conserva_las_ejecuciones_de_las_demostraciones_y_eliminar_la_cuenta_las_borra()
+    {
+        var cs = await MigratedDatabase.CreateAsync(sql, withDevSeed: true);
+        var tv = await ComandosSqlTests.EquipoControlableAsync(cs);
+        var h = (await GuardarAsync(cs, tv, "apagar", Todos, new TimeSpan(12, 0, 0))).HorarioId!.Value;
+        var demo = Guid.NewGuid();
+        await using var c = new SqlConnection(cs);
+        await c.ExecuteAsync("""
+            INSERT INTO simulation.SesionSimulacion (SesionSimulacionId, HogarId, Velocidad, InicioVirtualUtc, InicioRealUtc, Estado, Revision)
+            VALUES (@demo, 1, 1440, @T0, @T0, N'cerrada', 1);
+            INSERT INTO automation.EjecucionHorario (HorarioId, SesionSimulacionId, OcurrenciaLocal, Resultado, CreadoUtc)
+            VALUES (@h, NULL, '2026-12-07T12:00:00', N'omitido', @T0), (@h, @demo, '2026-12-07T12:00:00', N'omitido', @T0);
+            """, new { demo, T0, h });
+
+        await c.ExecuteAsync("automation.PRC_HORARIO_ELIMINAR", new { HogarId = 1, DispositivoId = tv, HorarioId = h }, commandType: CommandType.StoredProcedure);
+
+        // La demostración ya copió el horario: su registro de ejecuciones evita repetir ocurrencias y se queda.
+        Assert.Equal([demo], (await c.QueryAsync<Guid?>("SELECT SesionSimulacionId FROM automation.EjecucionHorario")).ToList());
+
+        var usuario = await c.ExecuteScalarAsync<int>("SELECT UsuarioId FROM households.Hogar WHERE HogarId = 1");
+        await c.ExecuteAsync("[identity].PRC_CUENTA_ELIMINAR", new { UsuarioId = usuario }, commandType: CommandType.StoredProcedure);
+
+        Assert.Equal(0, await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM automation.EjecucionHorario"));
+    }
+
+    [Fact]
     public async Task Horario_vencido_crea_un_comando_de_origen_horario()
     {
         var cs = await MigratedDatabase.CreateAsync(sql, withDevSeed: true);

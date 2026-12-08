@@ -159,6 +159,22 @@ public sealed class ComandosSqlTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task Mismo_requestId_sobre_un_equipo_ajeno_o_eliminado_es_no_encontrado_y_no_conflicto()
+    {
+        var cs = await MigratedDatabase.CreateAsync(sql, withDevSeed: true);
+        var tv = await EquipoControlableAsync(cs);
+        var otro = await EquipoControlableAsync(cs);
+        var requestId = Guid.NewGuid();
+        await SolicitarAsync(cs, tv, "apagar", T0, requestId: requestId);
+        await using var c = new SqlConnection(cs);
+        await c.ExecuteAsync("UPDATE devices.Dispositivo SET EliminadoUtc = @T0 WHERE DispositivoId = @otro", new { T0, otro });
+
+        Assert.Equal("NO_ENCONTRADO", (await SolicitarAsync(cs, 999_999, "apagar", T0.AddSeconds(1), requestId: requestId)).Resultado);
+        Assert.Equal("NO_ENCONTRADO", (await SolicitarAsync(cs, otro, "apagar", T0.AddSeconds(1), requestId: requestId)).Resultado);
+        Assert.Equal("EXISTENTE", (await SolicitarAsync(cs, tv, "apagar", T0.AddSeconds(1), requestId: requestId)).Resultado);
+    }
+
+    [Fact]
     public async Task Acuse_tardio_confirma_y_registra_en_bitacora()
     {
         var cs = await MigratedDatabase.CreateAsync(sql, withDevSeed: true);
