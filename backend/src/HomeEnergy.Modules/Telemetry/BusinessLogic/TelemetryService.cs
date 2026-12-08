@@ -1,4 +1,6 @@
 using System.Globalization;
+using HomeEnergy.Modules.Alerts.Models;
+using HomeEnergy.Modules.Alerts.Repositories;
 using HomeEnergy.Modules.Audit.Repositories;
 using HomeEnergy.Modules.Telemetry.Models;
 using HomeEnergy.Modules.Telemetry.Repositories;
@@ -17,7 +19,8 @@ public sealed class TelemetryService(
     IConsumoNotifier notifier,
     TimeProvider timeProvider,
     ILogger<TelemetryService> logger,
-    Simulation.BusinessLogic.AvisosSimulacion avisos) : ITelemetryService
+    Simulation.BusinessLogic.AvisosSimulacion avisos,
+    IAlertaRepository alertas) : ITelemetryService
 {
     public const int SchemaVersionSoportada = 1;
     public const decimal PotenciaMaximaW = 999_999.99m;
@@ -53,6 +56,14 @@ public sealed class TelemetryService(
             await AvisarAsync(() => notifier.EstadoSensorCambiadoAsync(mensaje.HogarId, mensaje.SesionSimulacionId,
                 new EstadoSensorEvento(mensaje.DispositivoId, "activo", registro.Revision, Contextos.De(mensaje.SesionSimulacionId), recibidoUtc),
                 cancellationToken), mensaje.MensajeId);
+        // La alerta ya quedó guardada en la misma transacción que la muestra: el aviso sale enseguida (RNF-07, CP-13).
+        if (registro.AlertaId is { } alertaId)
+            await AvisarAsync(async () =>
+            {
+                if (await alertas.ObtenerAsync(mensaje.HogarId, alertaId, cancellationToken) is { } alerta)
+                    await notifier.AlertaCreadaAsync(mensaje.HogarId, mensaje.SesionSimulacionId,
+                        AlertaEvento.De(alerta, Contextos.De(mensaje.SesionSimulacionId)), cancellationToken);
+            }, mensaje.MensajeId);
         return new ResultadoMedicion.Aceptada(registro.MedicionId!.Value);
     }
 

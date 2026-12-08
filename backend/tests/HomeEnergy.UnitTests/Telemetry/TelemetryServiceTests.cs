@@ -1,4 +1,6 @@
 using HomeEnergy.Modules;
+using HomeEnergy.Modules.Alerts.Models;
+using HomeEnergy.Modules.Alerts.Repositories;
 using HomeEnergy.Modules.Audit.Repositories;
 using HomeEnergy.Modules.Telemetry.BusinessLogic;
 using HomeEnergy.Modules.Telemetry.Models;
@@ -17,12 +19,13 @@ public sealed class TelemetryServiceTests
     private readonly FakeBitacora _bitacora = new();
     private readonly MonitorSensoresTests.FakeNotifier _notifier = new();
     private readonly FakeTimeProvider _reloj = new(new DateTimeOffset(Ahora));
+    private readonly FakeAlertas _alertas = new();
     private readonly TelemetryService _service;
 
     public TelemetryServiceTests()
     {
         _service = new TelemetryService(_mediciones, _bitacora, _notifier, _reloj, NullLogger<TelemetryService>.Instance,
-            new HomeEnergy.Modules.Simulation.BusinessLogic.AvisosSimulacion());
+            new HomeEnergy.Modules.Simulation.BusinessLogic.AvisosSimulacion(), _alertas);
     }
 
     private static MedicionMensaje Muestra(decimal potenciaW = 1000m, int hogarId = 1, int dispositivoId = 7, int schemaVersion = 1, Guid? mensajeId = null) =>
@@ -209,6 +212,50 @@ public sealed class TelemetryServiceTests
 
         Assert.IsType<ResultadoMedicion.Descartada>(r);
         Assert.Empty(_mediciones.Registradas);
+    }
+
+    [Fact]
+    public async Task Muestra_que_supera_el_limite_avisa_AlertCreated_despues_de_registrar()
+    {
+        _mediciones.Siguiente = new RegistroMedicion("INSERTADA", null, 9, Integrada: true, ConsumoHoyKWh: 0.2m, CambioAActivo: false, Revision: 1, AlertaId: 31);
+        _alertas.Alerta = new Alerta
+        {
+            AlertaId = 31, DispositivoId = 7, Dispositivo = "Televisor", DiaLocal = new DateTime(2026, 12, 7), LimiteKWh = 0.19m,
+            ConsumoKWh = 0.2m, CreadaUtc = Ahora,
+        };
+
+        await Procesar(Muestra());
+
+        Assert.Equal((1, 31), _alertas.Consultada);
+        var (hogarId, sesion, evento) = Assert.Single(_notifier.Alertas);
+        Assert.Equal((1, (Guid?)null), (hogarId, sesion));
+        Assert.Equal(new AlertaEvento(31, 7, "Televisor", new DateOnly(2026, 12, 7), 0.19m, 0.2m, Ahora, "normal"), evento);
+    }
+
+    [Fact]
+    public async Task Muestra_sin_alerta_no_consulta_alertas()
+    {
+        _mediciones.Siguiente = new RegistroMedicion("INSERTADA", null, 9, Integrada: true, ConsumoHoyKWh: 0.1m, CambioAActivo: false);
+
+        await Procesar(Muestra());
+
+        Assert.Null(_alertas.Consultada);
+        Assert.Empty(_notifier.Alertas);
+    }
+
+    private sealed class FakeAlertas : IAlertaRepository
+    {
+        public Alerta? Alerta { get; set; }
+        public (int HogarId, int AlertaId)? Consultada { get; private set; }
+
+        public Task<Alerta?> ObtenerAsync(int hogarId, int alertaId, CancellationToken ct)
+        {
+            Consultada = (hogarId, alertaId);
+            return Task.FromResult(Alerta);
+        }
+
+        public Task<IReadOnlyList<Alerta>> ListarAsync(int hogarId, Guid? sesionSimulacionId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> MarcarLeidaAsync(int hogarId, int alertaId, DateTime ahoraUtc, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class FakeMedicionRepository : IMedicionRepository

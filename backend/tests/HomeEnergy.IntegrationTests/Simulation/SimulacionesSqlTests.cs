@@ -46,7 +46,7 @@ public sealed class SimulacionesSqlTests(SqlServerFixture sql)
 
     private static Task<string> MuestraAsync(SqlConnection c, Guid sesion, int dispositivo, DateTime instante, DateTime recibido, decimal potencia = 1000m) =>
         c.QuerySingleAsync<string>("""
-            DECLARE @r TABLE (Resultado varchar(20), Motivo nvarchar(200), MedicionId bigint, Integrada bit, ConsumoHoyKWh decimal(18,9), CambioAActivo bit, Revision bigint);
+            DECLARE @r TABLE (Resultado varchar(20), Motivo nvarchar(200), MedicionId bigint, Integrada bit, ConsumoHoyKWh decimal(18,9), CambioAActivo bit, Revision bigint, AlertaId int, ComandoId uniqueidentifier);
             DECLARE @rev bigint = (SELECT Revision FROM simulation.DispositivoSimulacion WHERE SesionSimulacionId = @sesion AND DispositivoId = @dispositivo);
             INSERT INTO @r EXEC telemetry.PRC_MEDICION_REGISTRAR @MensajeId = @mensaje, @HogarId = 1, @DispositivoId = @dispositivo,
                 @SesionSimulacionId = @sesion, @Revision = @rev, @PotenciaW = @potencia, @InstanteUtc = @instante, @RecibidoUtc = @recibido;

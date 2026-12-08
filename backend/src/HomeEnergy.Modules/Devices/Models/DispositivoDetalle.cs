@@ -21,6 +21,8 @@ public sealed class DispositivoDetalle
     public string Escenario { get; init; } = "";
     public decimal? LimiteKWh { get; init; }
     public string? LimiteFuente { get; init; }
+    public bool ApagadoAutomatico { get; init; }
+    public bool BloqueadoPorLimite { get; init; }
 }
 
 /// <summary>Tipo del catálogo (RF-33).</summary>

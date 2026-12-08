@@ -1,3 +1,4 @@
+using HomeEnergy.Modules.Alerts.Models;
 using HomeEnergy.Modules.Telemetry.Models;
 
 namespace HomeEnergy.Modules.Telemetry.BusinessLogic;
@@ -10,4 +11,7 @@ public interface IConsumoNotifier
 
     /// <summary>SensorStatusChanged al grupo del contexto: normal si <paramref name="sesionSimulacionId"/> es nulo.</summary>
     Task EstadoSensorCambiadoAsync(int hogarId, Guid? sesionSimulacionId, EstadoSensorEvento evento, CancellationToken cancellationToken);
+
+    /// <summary>AlertCreated al grupo del contexto (RF-18; RNF-07).</summary>
+    Task AlertaCreadaAsync(int hogarId, Guid? sesionSimulacionId, AlertaEvento evento, CancellationToken cancellationToken);
 }

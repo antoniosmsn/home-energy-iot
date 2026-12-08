@@ -53,6 +53,7 @@ public sealed class MonitorSensoresTests
     {
         public List<(int HogarId, Guid? Sesion, EstadoSensorEvento Evento)> Estados { get; } = [];
         public List<(int HogarId, Guid? Sesion, ConsumoActualizadoEvento Evento)> Consumos { get; } = [];
+        public List<(int HogarId, Guid? Sesion, HomeEnergy.Modules.Alerts.Models.AlertaEvento Evento)> Alertas { get; } = [];
 
         public bool FallarConsumo { get; set; }
 
@@ -67,6 +68,12 @@ public sealed class MonitorSensoresTests
         public Task EstadoSensorCambiadoAsync(int hogarId, Guid? sesionSimulacionId, EstadoSensorEvento evento, CancellationToken cancellationToken)
         {
             Estados.Add((hogarId, sesionSimulacionId, evento));
+            return Task.CompletedTask;
+        }
+
+        public Task AlertaCreadaAsync(int hogarId, Guid? sesionSimulacionId, HomeEnergy.Modules.Alerts.Models.AlertaEvento evento, CancellationToken cancellationToken)
+        {
+            Alertas.Add((hogarId, sesionSimulacionId, evento));
             return Task.CompletedTask;
         }
     }

@@ -20,13 +20,13 @@ public sealed record LimiteResponse(decimal KWhDiarios, string? Fuente);
 
 public sealed record DispositivoResponse(int DispositivoId, string Nombre, int TipoId, string Tipo, string Habitacion, bool ControlRemotoHabilitado,
     bool Protegido, bool Controlable, bool? EstadoConfirmado, string EstadoSensor, long Revision, DateTime? UltimaLecturaUtc,
-    PerfilResponse Perfil, LimiteResponse? Limite)
+    PerfilResponse Perfil, LimiteResponse? Limite, bool ApagadoAutomatico, bool BloqueadoPorLimite)
 {
     public static DispositivoResponse De(DispositivoDetalle d) =>
         new(d.DispositivoId, d.Nombre, d.TipoId, d.Tipo, d.Habitacion, d.ControlRemotoHabilitado, d.Protegido, d.Controlable,
             d.EstadoConfirmado, d.EstadoSensor, d.Revision, d.UltimaLecturaUtc is { } u ? DateTime.SpecifyKind(u, DateTimeKind.Utc) : null,
             new PerfilResponse(d.PotenciaBaseW, d.VariacionPct, d.PeriodoUso, d.Escenario),
-            d.LimiteKWh is { } l ? new LimiteResponse(l, d.LimiteFuente) : null);
+            d.LimiteKWh is { } l ? new LimiteResponse(l, d.LimiteFuente) : null, d.ApagadoAutomatico, d.BloqueadoPorLimite);
 }
 
 public sealed class PerfilRequest
@@ -93,3 +93,23 @@ public sealed class DispositivoUpdateRequest : DispositivoRequest
     [Range(1, long.MaxValue, ErrorMessage = "Indique la revisión actual del dispositivo.")]
     public long Revision { get; init; }
 }
+
+/// <summary>PUT /devices/{id}/limit (RF-17): kWh diarios con dos decimales como máximo.</summary>
+public sealed class LimiteRequest : IValidatableObject
+{
+    [Range(typeof(decimal), "0.01", "9999.99", ParseLimitsInInvariantCulture = true, ConvertValueInInvariantCulture = true,
+        ErrorMessage = "El límite debe estar entre 0,01 y 9 999,99 kWh.")]
+    public decimal KWhDiarios { get; init; }
+
+    [StringLength(200, ErrorMessage = "La fuente admite como máximo 200 caracteres.")]
+    public string? Fuente { get; init; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (decimal.Round(KWhDiarios, 2) != KWhDiarios)
+            yield return new ValidationResult("El límite admite como máximo dos decimales.", [nameof(KWhDiarios)]);
+    }
+}
+
+/// <summary>PUT /devices/{id}/control (RF-24, RF-25).</summary>
+public sealed record ControlRequest(bool ControlRemotoHabilitado, bool ApagadoAutomatico);

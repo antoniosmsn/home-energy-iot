@@ -17,6 +17,12 @@ public interface IDispositivoRepository
     Task<ResultadoEscritura> ActualizarPerfilAsync(int hogarId, int dispositivoId, long revision, PerfilSolicitado perfil, string escenario, CancellationToken ct);
     /// <summary>OK | NO_ENCONTRADO.</summary>
     Task<ResultadoEscritura> EliminarAsync(int hogarId, int dispositivoId, CancellationToken ct);
+
+    /// <summary>Límite diario (RF-17). Resultado: OK | NO_ENCONTRADO.</summary>
+    Task<string> GuardarLimiteAsync(int hogarId, int dispositivoId, decimal kWhDiarios, string? fuente, CancellationToken ct);
+
+    /// <summary>Control remoto y apagado automático (RF-24, RF-25). Resultado: OK | NO_ENCONTRADO | PROTEGIDO | NO_CONTROLABLE | REQUIERE_CONTROL.</summary>
+    Task<string> GuardarControlAsync(int hogarId, int dispositivoId, bool controlRemotoHabilitado, bool apagadoAutomatico, CancellationToken ct);
 }
 
 /// <summary>Catálogo de tipos (0007).</summary>

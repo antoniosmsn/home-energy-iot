@@ -14,7 +14,8 @@ public sealed class IntegracionEnergiaTests(SqlServerFixture sql)
     private static readonly DateTime T0 = new(2026, 12, 7, 18, 0, 0, DateTimeKind.Utc);
     private const decimal Tolerancia = 0.000000001m;
 
-    public sealed record Registro(string Resultado, string? Motivo, long? MedicionId, bool Integrada, decimal ConsumoHoyKWh, bool CambioAActivo, long Revision);
+    public sealed record Registro(string Resultado, string? Motivo, long? MedicionId, bool Integrada, decimal ConsumoHoyKWh, bool CambioAActivo, long Revision,
+        int? AlertaId = null, Guid? ComandoId = null);
 
     private static async Task<Registro> RegistrarAsync(string cs, DateTime instante, decimal potenciaW, int dispositivoId = 1, int hogarId = 1,
         Guid? mensajeId = null, Guid? sesion = null, long revision = 1, DateTime? recibido = null)

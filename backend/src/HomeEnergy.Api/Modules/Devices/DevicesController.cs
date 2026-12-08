@@ -1,3 +1,4 @@
+using HomeEnergy.Api.Infrastructure;
 using HomeEnergy.Api.Security;
 using HomeEnergy.Modules.Devices.BusinessLogic;
 using HomeEnergy.Modules.Devices.Repositories;
@@ -81,6 +82,22 @@ public sealed class DevicesController(DevicesService devices) : ControllerBase
         return r is ResultadoDispositivo.Ok ok ? Ok(PerfilDispositivoResponse.De(ok.Dispositivo)) : Resultado(r, creado: false);
     }
 
+    /// <summary>Límite diario del dispositivo (RF-17); aplica desde la siguiente muestra.</summary>
+    [HttpPut("{id:int}/limit")]
+    [ProducesResponseType<DispositivoResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UpdateLimit(int id, LimiteRequest req, CancellationToken ct) =>
+        Resultado(await devices.GuardarLimiteAsync(User.HogarId(), User.UsuarioId(), id, req.KWhDiarios, req.Fuente, ct), creado: false);
+
+    /// <summary>Control remoto y apagado automático (RF-24, RF-25). Un tipo protegido rechaza el apagado automático (CP-09).</summary>
+    [HttpPut("{id:int}/control")]
+    [ProducesResponseType<DispositivoResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> UpdateControl(int id, ControlRequest req, CancellationToken ct) =>
+        Resultado(await devices.GuardarControlAsync(User.HogarId(), User.UsuarioId(), id, req.ControlRemotoHabilitado, req.ApagadoAutomatico, ct), creado: false);
+
     /// <summary>Baja lógica: conserva mediciones y comandos anteriores (RF-06).</summary>
     [HttpDelete("{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -98,6 +115,8 @@ public sealed class DevicesController(DevicesService devices) : ControllerBase
             case ResultadoDispositivo.Conflicto c:
                 return Problem(statusCode: StatusCodes.Status409Conflict, title: "El dispositivo cambió mientras lo editaba.",
                     detail: $"Recargue los datos: la revisión actual es {c.RevisionActual}.");
+            case ResultadoDispositivo.Rechazado rechazo:
+                return Problem(statusCode: StatusCodes.Status422UnprocessableEntity, title: rechazo.Mensaje, type: Problemas.Tipo(rechazo.Codigo));
             case ResultadoDispositivo.Invalido inv:
                 foreach (var (campo, mensajes) in inv.Errores)
                     foreach (var m in mensajes)

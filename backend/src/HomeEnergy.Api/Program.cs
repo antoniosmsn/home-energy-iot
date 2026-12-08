@@ -45,6 +45,7 @@ builder.Services.AddScoped<IHogarRepository, HogarRepository>();
 builder.Services.AddScoped<IDispositivoRepository, DispositivoRepository>();
 builder.Services.AddScoped<ITipoDispositivoRepository, TipoDispositivoRepository>();
 builder.Services.AddScoped<DevicesService>();
+builder.Services.AddScoped<HomeEnergy.Modules.Alerts.Repositories.IAlertaRepository, HomeEnergy.Modules.Alerts.Repositories.AlertaRepository>();
 builder.Services.AddScoped<IAdminRepository, AdminRepository>();
 builder.Services.AddScoped<AdminService>();
 

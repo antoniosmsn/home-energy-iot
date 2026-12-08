@@ -251,7 +251,7 @@ public sealed class OperacionesSensorTests(SqlServerFixture sql)
         var t = new DateTime(2026, 12, 7, 18, 0, 0, DateTimeKind.Utc);
 
         async Task<bool> Registrar(long revision, int segundo) =>
-            (await c.QuerySingleAsync<(string, string?, long?, bool, decimal, bool CambioAActivo, long)>("telemetry.PRC_MEDICION_REGISTRAR",
+            (await c.QuerySingleAsync<(string, string?, long?, bool, decimal, bool CambioAActivo, long, int?, Guid?)>("telemetry.PRC_MEDICION_REGISTRAR",
                 new { MensajeId = Guid.NewGuid(), HogarId = 1, DispositivoId = 1, SesionSimulacionId = (Guid?)null, Revision = revision, PotenciaW = 10m,
                       InstanteUtc = t.AddSeconds(segundo), RecibidoUtc = t.AddSeconds(segundo) }, commandType: CommandType.StoredProcedure)).CambioAActivo;
 

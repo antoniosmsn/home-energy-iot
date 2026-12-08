@@ -54,6 +54,18 @@ public sealed class DispositivoRepository(ISqlConnectionFactory db) : IDispositi
 
     public Task<ResultadoEscritura> EliminarAsync(int hogarId, int dispositivoId, CancellationToken ct) =>
         db.SingleAsync<ResultadoEscritura>("devices.PRC_DISPOSITIVO_DELETE", new { HogarId = hogarId, DispositivoId = dispositivoId }, ct);
+
+    public Task<string> GuardarLimiteAsync(int hogarId, int dispositivoId, decimal kWhDiarios, string? fuente, CancellationToken ct) =>
+        db.SingleAsync<string>("alerts.PRC_LIMITE_GUARDAR", new { HogarId = hogarId, DispositivoId = dispositivoId, KWhDiarios = kWhDiarios, Fuente = fuente }, ct);
+
+    public Task<string> GuardarControlAsync(int hogarId, int dispositivoId, bool controlRemotoHabilitado, bool apagadoAutomatico, CancellationToken ct) =>
+        db.SingleAsync<string>("devices.PRC_CONTROL_GUARDAR", new
+        {
+            HogarId = hogarId,
+            DispositivoId = dispositivoId,
+            ControlRemotoHabilitado = controlRemotoHabilitado,
+            ApagadoAutomatico = apagadoAutomatico,
+        }, ct);
 }
 
 public sealed class TipoDispositivoRepository(ISqlConnectionFactory db) : ITipoDispositivoRepository
