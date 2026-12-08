@@ -12,8 +12,8 @@ export const routes: Routes = [
     path: '',
     loadComponent: () => import('./shell/shell.component').then((m) => m.ShellComponent),
     children: [
-      { path: 'home', title: 'Mi hogar', canActivate: [hogarGuard], loadComponent: () => import('./features/inicio/inicio.component').then((m) => m.InicioComponent) },
-      { path: 'consumption', title: 'Consumo', canActivate: [hogarGuard], loadComponent: () => import('./features/consumo/consumo.component').then((m) => m.ConsumoComponent) },
+      { path: 'home', title: 'Mi hogar', canActivate: [hogarGuard], data: { sinConexion: true }, loadComponent: () => import('./features/inicio/inicio.component').then((m) => m.InicioComponent) },
+      { path: 'consumption', title: 'Consumo', canActivate: [hogarGuard], data: { sinConexion: true }, loadComponent: () => import('./features/consumo/consumo.component').then((m) => m.ConsumoComponent) },
       { path: 'alerts', title: 'Alertas', canActivate: [hogarGuard], loadComponent: () => import('./features/alertas/alertas.component').then((m) => m.AlertasComponent) },
       { path: 'simulation', title: 'Simulación', canActivate: [hogarGuard], loadComponent: () => import('./features/simulacion/simulacion.component').then((m) => m.SimulacionComponent) },
       { path: 'devices', title: 'Equipos', canActivate: [hogarGuard], loadComponent: () => import('./features/dispositivos/dispositivos.component').then((m) => m.DispositivosComponent) },

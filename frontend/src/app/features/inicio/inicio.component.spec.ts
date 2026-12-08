@@ -11,6 +11,7 @@ import { esperar } from '../../shared/pruebas';
 import { RELOJ } from '../../shared/reloj';
 import { CostoConsumo, Recomendacion, TarifaApi } from '../../core/api/tarifa.api';
 import { InicioComponent } from './inicio.component';
+import { ModoGuardadoService } from '../../core/offline/modo-guardado.service';
 
 const costo = (periodo: 'day' | 'month', costoCRC: number | null): CostoConsumo => ({
   periodo,
@@ -34,6 +35,7 @@ class FakeRealtime {
   readonly estadosSensor = signal<ReadonlyMap<number, string>>(new Map());
   start = () => Promise.resolve();
   asegurarAlDia = vi.fn(() => Promise.resolve());
+  sincronizar = vi.fn(() => Promise.resolve());
 }
 
 const equipo = (id: number, nombre: string, extra: Partial<ConsumoDispositivoActual> = {}): ConsumoDispositivoActual => ({
@@ -161,6 +163,24 @@ describe('InicioComponent (RF-12, RF-15, RF-26)', () => {
   it('al entrar pide el resumen actual aunque la conexión ya estuviera abierta (un equipo recién agregado aparece)', async () => {
     await render();
     expect(rt.asegurarAlDia).toHaveBeenCalled();
+  });
+
+  it('en el modo de información guardada muestra la copia sin conectar el hub y sin enlaces para editar ni configurar', async () => {
+    TestBed.overrideProvider(ModoGuardadoService, { useValue: { activo: signal(true) } });
+    enLinea.set(false);
+    rt.resumen.set(copia([equipo(1, 'Refri cocina', { consumoHoyKWh: 1 })], true));
+    const el = await render();
+
+    expect(rt.asegurarAlDia).not.toHaveBeenCalled();
+    expect(rt.sincronizar).toHaveBeenCalled();
+    expect(t(el, 'copia-guardada')).toContain('Información guardada');
+    expect(el.textContent).toContain('Refri cocina');
+    const enlaces = [...el.querySelectorAll('a')].map((a) => a.getAttribute('href'));
+    expect(enlaces.filter((h) => h?.startsWith('/devices') || h === '/settings')).toEqual([]);
+
+    rt.resumen.set(copia([], true));
+    const vacio = await render();
+    expect(vacio.querySelector('a[href="/devices/new"]')).toBeNull();
   });
 
   it('sin equipos invita a agregar el primero', async () => {

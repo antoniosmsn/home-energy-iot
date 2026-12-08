@@ -13,6 +13,7 @@ import { AlertasService } from '../core/alertas/alertas.service';
 import { esperar } from '../shared/pruebas';
 import { alerta } from '../features/alertas/alertas.prueba';
 import { ShellComponent } from './shell.component';
+import { ModoGuardadoService } from '../core/offline/modo-guardado.service';
 
 const sinSimulacion = { provide: SimulacionActivaService, useValue: { vigente: signal(null), cargar: () => Promise.resolve(null) } };
 
@@ -76,6 +77,34 @@ describe('ShellComponent', () => {
     f.detectChanges();
 
     expect(f.nativeElement.querySelector('[data-testid="sin-conexion"]')?.textContent).toContain('no puede editar ni controlar');
+  });
+
+  it('en el modo de información guardada solo navega a Inicio y Consumo, sin cerrar sesión ni tiempo real, y ofrece iniciar sesión', () => {
+    const start = vi.fn(() => Promise.resolve());
+    const salir = vi.fn(() => Promise.resolve());
+    TestBed.configureTestingModule({
+      imports: [ShellComponent],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        { provide: ConsumoRealtimeService, useValue: { start } },
+        { provide: AlertasService, useValue: { noLeidas: signal(0), iniciar: vi.fn() } },
+        sinSimulacion,
+        { provide: ConectividadService, useValue: { enLinea: signal(false) } },
+        { provide: ModoGuardadoService, useValue: { activo: signal(true), salir } },
+      ],
+    });
+    const f = TestBed.createComponent(ShellComponent);
+    f.detectChanges();
+    const el = f.nativeElement as HTMLElement;
+
+    const nav = el.querySelector('nav[aria-label="Principal"]') as HTMLElement;
+    expect([...nav.querySelectorAll('a')].map((a) => a.textContent?.trim())).toEqual(['Inicio', 'Consumo']);
+    expect(el.textContent).not.toContain('Cerrar sesión');
+    expect(el.querySelector('[data-testid="sin-conexion"]')?.textContent).toContain('solo lectura');
+    expect(start).not.toHaveBeenCalled();
+    (el.querySelector('[data-testid="salir-guardada"]') as HTMLButtonElement).click();
+    expect(salir).toHaveBeenCalled();
   });
 
   it('la navegación tiene cinco secciones', () => {

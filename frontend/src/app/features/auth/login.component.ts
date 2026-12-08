@@ -1,9 +1,11 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ProblemaApi, leerProblema } from '../../core/api/problema';
 import { AuthService } from '../../core/auth/auth.service';
 import { inicioDe } from '../../core/auth/guards';
+import { ModoGuardadoService } from '../../core/offline/modo-guardado.service';
 import { MarcoAuthComponent } from './marco-auth.component';
 
 const AVISOS: Record<string, string> = {
@@ -19,8 +21,8 @@ const AVISOS: Record<string, string> = {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-marco-auth titulo="Iniciar sesión" subtitulo="Consulte en tiempo real cuánto consume su hogar.">
-      @if (aviso) {
-        <p class="aviso-ok mb-5" role="status">{{ aviso }}</p>
+      @if (aviso(); as a) {
+        <p class="aviso-ok mb-5" role="status">{{ a }}</p>
       }
       <form [formGroup]="form" (ngSubmit)="entrar()" novalidate class="space-y-5">
         @if (problema(); as p) {
@@ -52,6 +54,12 @@ const AVISOS: Record<string, string> = {
         </div>
         <button type="submit" class="btn-primario w-full" [disabled]="enviando()">{{ enviando() ? 'Entrando…' : 'Entrar' }}</button>
       </form>
+      @if (modo.disponible()) {
+        <div class="mt-6 border-t border-slate-200 pt-5">
+          <p class="text-sm text-slate-700">Sin conexión no se puede iniciar sesión. Puede ver la última información guardada en este dispositivo, sin hacer cambios.</p>
+          <button type="button" data-testid="ver-guardada" class="btn-secundario mt-3 w-full" (click)="modo.entrar()">Ver información guardada (solo lectura)</button>
+        </div>
+      }
       <p pie>¿No tiene cuenta? <a routerLink="/register" class="font-medium text-acento hover:underline">Crear una cuenta</a></p>
     </app-marco-auth>
   `,
@@ -59,7 +67,10 @@ const AVISOS: Record<string, string> = {
 export class LoginComponent {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
-  protected readonly aviso = AVISOS[inject(ActivatedRoute).snapshot.queryParamMap.get('motivo') ?? ''] ?? null;
+  protected readonly modo = inject(ModoGuardadoService);
+  private readonly parametros = toSignal(inject(ActivatedRoute).queryParamMap);
+  /** Sigue al parámetro: al volver la red el login puede reutilizarse con otro motivo (RNF-12). */
+  protected readonly aviso = computed(() => AVISOS[this.parametros()?.get('motivo') ?? ''] ?? null);
 
   protected readonly form = inject(NonNullableFormBuilder).group({
     correo: ['', [Validators.required]],

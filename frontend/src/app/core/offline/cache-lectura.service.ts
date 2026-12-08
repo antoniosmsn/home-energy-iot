@@ -28,10 +28,30 @@ const CLAVE = 'he:lecturas';
 export class CacheLecturaService implements OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly suscripcion = this.auth.salida$.subscribe(() => this.borrar());
+  /** Cuenta dueña de la copia mientras se ve sin sesión (RNF-12); con sesión manda siempre la cuenta de la sesión. */
+  private lectorSinSesion: string | null = null;
+
+  /** Hay una copia guardada en el dispositivo (de cualquier cuenta). */
+  hayCopia(): boolean {
+    const a = this.almacen();
+    return !!a && Object.keys(a.entradas).length > 0;
+  }
+
+  /** Permite leer, sin sesión, la copia de la cuenta que la guardó; devuelve false si no hay copia. */
+  abrirSinSesion(): boolean {
+    const a = this.almacen();
+    if (!a || !Object.keys(a.entradas).length) return false;
+    this.lectorSinSesion = a.usuarioId;
+    return true;
+  }
+
+  cerrarSinSesion(): void {
+    this.lectorSinSesion = null;
+  }
 
   leer<T>(clave: string): Copia<T> | null {
     const a = this.almacen();
-    const usuario = this.auth.usuarioId();
+    const usuario = this.auth.usuarioId() ?? this.lectorSinSesion;
     if (!a || !usuario || a.usuarioId !== usuario) return null;
     return (a.entradas[clave] as Copia<T> | undefined) ?? null;
   }
@@ -54,6 +74,12 @@ export class CacheLecturaService implements OnDestroy {
    * le sirve (p. ej. una consulta más nueva terminó antes): se devuelve pero no sustituye la copia.
    */
   async consultar<T>(clave: string, fn: () => Promise<T>, guardarSi: () => boolean = () => true): Promise<Lectura<T>> {
+    // Información guardada sin sesión (RNF-12): no se consulta al servidor sin token; se lee solo la copia.
+    if (!this.auth.autenticado() && this.lectorSinSesion) {
+      const copia = this.leer<T>(clave);
+      if (!copia) throw new Error('No hay información guardada para esta consulta.');
+      return { ...copia, guardada: true };
+    }
     const generacion = this.auth.generacion;
     const vigente = () => {
       if (this.auth.generacion !== generacion) throw new Error('La sesión cambió durante la consulta.');

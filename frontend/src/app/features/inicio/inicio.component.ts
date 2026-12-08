@@ -1,10 +1,12 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { ConsumoApi, HistorialConsumo } from '../../core/api/consumo.api';
 import { CostoConsumo, Recomendacion, TarifaApi } from '../../core/api/tarifa.api';
 import { fechaLocalCR, formatearColones, formatearEnergiaKWh, formatearFechaCR, formatearHoraCR, formatearNumero } from '../../core/format/formato-cr';
 import { CacheLecturaService } from '../../core/offline/cache-lectura.service';
 import { ConectividadService } from '../../core/offline/conectividad.service';
+import { ModoGuardadoService } from '../../core/offline/modo-guardado.service';
 import { ConsumoRealtimeService } from '../../core/realtime/consumo-realtime.service';
 import { BarrasComponent } from '../../shared/barras.component';
 import { IconoComponent } from '../../shared/icono.component';
@@ -32,7 +34,7 @@ interface Fila {
  */
 @Component({
   selector: 'app-inicio',
-  imports: [RouterLink, IconoComponent, BarrasComponent],
+  imports: [RouterLink, NgTemplateOutlet, IconoComponent, BarrasComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="flex flex-wrap items-center justify-between gap-3">
@@ -121,7 +123,9 @@ interface Fila {
           </p>
         } @else {
           <p class="mt-2 text-sm text-slate-700">Configure su tarifa para ver el costo aproximado de su consumo.</p>
-          <a routerLink="/settings" class="mt-2 inline-block text-sm font-medium text-acento underline-offset-2 hover:underline">Configurar tarifa</a>
+          @if (!soloLectura()) {
+            <a routerLink="/settings" class="mt-2 inline-block text-sm font-medium text-acento underline-offset-2 hover:underline">Configurar tarifa</a>
+          }
         }
       </section>
     }
@@ -153,7 +157,9 @@ interface Fila {
     <section aria-labelledby="equipos-titulo" class="mt-8">
       <div class="flex items-center justify-between">
         <h2 id="equipos-titulo" class="text-lg font-semibold">Equipos por consumo</h2>
-        <a routerLink="/devices/new" class="btn-texto"><app-icono nombre="mas" [tamano]="18" />Agregar</a>
+        @if (!soloLectura()) {
+          <a routerLink="/devices/new" class="btn-texto"><app-icono nombre="mas" [tamano]="18" />Agregar</a>
+        }
       </div>
 
       @if (cargando()) {
@@ -166,7 +172,7 @@ interface Fila {
         <ul class="panel mt-3 divide-y divide-slate-100" data-testid="lista-equipos">
           @for (f of filas(); track f.id) {
             <li>
-              <a [routerLink]="['/devices', f.id]" class="flex items-center justify-between gap-4 p-4 transition-colors duration-150 hover:bg-slate-50">
+              <ng-template #contenido>
                 <span class="min-w-0">
                   <span class="block truncate font-medium text-slate-900">{{ f.nombre }}</span>
                   <span class="block truncate text-sm text-slate-600">{{ f.sensor }} · Hoy {{ energia(f.consumoHoyKWh) }}</span>
@@ -189,7 +195,14 @@ interface Fila {
                     <span class="block text-sm text-slate-500">Sin lecturas</span>
                   }
                 </span>
-              </a>
+              </ng-template>
+              @if (soloLectura()) {
+                <div class="flex items-center justify-between gap-4 p-4"><ng-container [ngTemplateOutlet]="contenido" /></div>
+              } @else {
+                <a [routerLink]="['/devices', f.id]" class="flex items-center justify-between gap-4 p-4 transition-colors duration-150 hover:bg-slate-50">
+                  <ng-container [ngTemplateOutlet]="contenido" />
+                </a>
+              }
             </li>
           }
         </ul>
@@ -199,7 +212,9 @@ interface Fila {
         <div class="panel mt-3 flex flex-col items-start gap-3 p-6">
           <p class="font-medium">Aún no registra equipos</p>
           <p class="text-sm text-slate-600">Agregue su refrigeradora, televisor u otro equipo para ver cuánto consume cada uno.</p>
-          <a routerLink="/devices/new" class="btn-primario"><app-icono nombre="mas" [tamano]="18" />Agregar equipo</a>
+          @if (!soloLectura()) {
+            <a routerLink="/devices/new" class="btn-primario"><app-icono nombre="mas" [tamano]="18" />Agregar equipo</a>
+          }
         </div>
       }
     </section>
@@ -214,6 +229,8 @@ export class InicioComponent implements OnInit {
   private readonly ahora = signal(this.reloj());
 
   private readonly enLinea = inject(ConectividadService).enLinea;
+  /** Información guardada sin sesión (RNF-12): sin hub, sin costo y sin enlaces para editar o configurar. */
+  protected readonly soloLectura = inject(ModoGuardadoService).activo;
   /** Sin red en el navegador las lecturas dejan de ser actuales aunque el hub aún no haya notado la caída. */
   protected readonly estado = computed(() => (this.enLinea() ? this.realtime.estado() : 'desconectado'));
   protected readonly textoEstado = computed(() => ({ conectado: 'En línea', conectando: 'Conectando…', desconectado: 'Sin conexión' })[this.estado()]);
@@ -282,9 +299,9 @@ export class InicioComponent implements OnInit {
   }
 
   async ngOnInit(): Promise<void> {
-    const inicio = this.realtime.asegurarAlDia();
+    const inicio = this.soloLectura() ? this.realtime.sincronizar() : this.realtime.asegurarAlDia();
     const hoy = fechaLocalCR(this.reloj());
-    void this.cargarCostoYRecomendaciones(hoy);
+    if (!this.soloLectura()) void this.cargarCostoYRecomendaciones(hoy);
     try {
       this.dia.set((await this.cache.consultar(`historial:normal:day:${hoy}`, () => this.api.historial('day', hoy, null))).valor);
     } catch {

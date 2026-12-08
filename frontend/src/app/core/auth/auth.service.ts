@@ -52,6 +52,12 @@ export class AuthService {
   private renovacion?: Promise<boolean>;
   private readonly salida = new Subject<MotivoSalida>();
   private gen = 0;
+  private rechazada = false;
+
+  /** La última renovación terminó porque el servidor rechazó la cookie (401), no por falta de respuesta. */
+  get ultimaRenovacionRechazada(): boolean {
+    return this.rechazada;
+  }
 
   /** Cambia cada vez que empieza o termina una sesión; una renovación del token no la cambia. */
   get generacion(): number {
@@ -97,6 +103,7 @@ export class AuthService {
 
   private async renovar(): Promise<boolean> {
     const gen = this.gen;
+    this.rechazada = false;
     for (let intento = 1; ; intento++) {
       try {
         const s = await firstValueFrom(this.http.post<Sesion>(`${AUTH}/refresh`, null).pipe(timeout(ESPERA_REFRESH_MS)));
@@ -122,6 +129,7 @@ export class AuthService {
           await new Promise((r) => setTimeout(r, REINTENTO_REFRESH_MS));
           continue;
         }
+        this.rechazada = true;
         if (this.gen === gen) this.terminar('expirada');
         return false;
       }

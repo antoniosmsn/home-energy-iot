@@ -5,7 +5,7 @@ import { provideServiceWorker } from '@angular/service-worker';
 
 import { routes } from './app.routes';
 import { authInterceptor } from './core/auth/auth.interceptor';
-import { AuthService } from './core/auth/auth.service';
+import { ModoGuardadoService } from './core/offline/modo-guardado.service';
 import { TituloEstrategia } from './shared/titulo-estrategia';
 
 export const appConfig: ApplicationConfig = {
@@ -14,8 +14,9 @@ export const appConfig: ApplicationConfig = {
     provideRouter(routes, withComponentInputBinding()),
     provideHttpClient(withInterceptors([authInterceptor])),
     { provide: TitleStrategy, useClass: TituloEstrategia },
-    // Recupera la sesión desde la cookie de refresco antes de evaluar los guards de la primera ruta.
-    provideAppInitializer(() => inject(AuthService).restaurar()),
+    // Recupera la sesión desde la cookie de refresco antes de evaluar los guards de la primera ruta; si el servidor la
+    // rechaza, la copia sin conexión de esa sesión se borra (RNF-12).
+    provideAppInitializer(() => inject(ModoGuardadoService).restaurarSesion()),
     provideServiceWorker('ngsw-worker.js', {
       enabled: !isDevMode(),
       registrationStrategy: 'registerWhenStable:30000',

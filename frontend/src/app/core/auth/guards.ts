@@ -1,16 +1,20 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
+import { ModoGuardadoService } from '../offline/modo-guardado.service';
 import { AuthService } from './auth.service';
 
-/** Ruta de inicio de cada rol: el administrador no tiene menú de hogar (XVI-H-2). */
-export function inicioDe(esAdmin: boolean): string {
-  return esAdmin ? '/admin/users' : '/home';
-}
+import { inicioDe } from './inicio';
 
-export const hogarGuard: CanActivateFn = () => {
+export { inicioDe };
+
+/** Sin sesión, en el modo de información guardada (RNF-12) solo entran las rutas con `data.sinConexion`. */
+export const hogarGuard: CanActivateFn = (route) => {
   const auth = inject(AuthService);
   const router = inject(Router);
-  if (!auth.autenticado()) return router.parseUrl('/login');
+  if (!auth.autenticado()) {
+    if (inject(ModoGuardadoService).activo()) return route.data?.['sinConexion'] ? true : router.parseUrl('/home');
+    return router.parseUrl('/login');
+  }
   return auth.esAdmin() ? router.parseUrl('/admin/users') : true;
 };
 

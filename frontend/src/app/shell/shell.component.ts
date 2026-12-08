@@ -6,6 +6,7 @@ import { AuthService } from '../core/auth/auth.service';
 import { formatearFechaHoraCR } from '../core/format/formato-cr';
 import { AlertasService } from '../core/alertas/alertas.service';
 import { ConectividadService } from '../core/offline/conectividad.service';
+import { ModoGuardadoService } from '../core/offline/modo-guardado.service';
 import { ConsumoRealtimeService } from '../core/realtime/consumo-realtime.service';
 import { SimulacionActivaService } from '../core/simulacion/simulacion-activa.service';
 import { IconoComponent, NombreIcono } from '../shared/icono.component';
@@ -24,6 +25,9 @@ const HOGAR: Destino[] = [
   { ruta: '/alerts', texto: 'Alertas', icono: 'alerta' },
   { ruta: '/settings', texto: 'Ajustes', icono: 'ajustes' },
 ];
+
+/** Sin sesión, la información guardada solo se consulta en Inicio y Consumo (RNF-12). */
+const GUARDADA: Destino[] = HOGAR.filter((d) => d.ruta === '/home' || d.ruta === '/consumption');
 
 /** El administrador no tiene menú de hogar: solo sus cuatro vistas (XVI-H-2, RF-34). */
 const ADMIN: Destino[] = [
@@ -65,11 +69,13 @@ const ADMIN: Destino[] = [
             }
           </ul>
         </nav>
+        @if (!modo.activo()) {
         <div class="border-t border-slate-200 p-3">
           <button type="button" (click)="salir()" class="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-slate-700 hover:bg-slate-100">
             <app-icono nombre="salir" />Cerrar sesión
           </button>
         </div>
+        }
       </aside>
 
       <div class="flex min-w-0 flex-1 flex-col">
@@ -81,7 +87,12 @@ const ADMIN: Destino[] = [
             <button type="button" (click)="salir()" class="btn-texto -mr-2 text-slate-700"><app-icono nombre="salir" />Salir</button>
           }
         </header>
-        @if (!enLinea()) {
+        @if (modo.activo()) {
+          <div data-testid="sin-conexion" role="status" class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 md:px-10">
+            <span class="flex items-center gap-2"><app-icono nombre="sinConexion" [tamano]="18" />Sin conexión · Información guardada en modo de solo lectura, sin sesión iniciada.</span>
+            <button type="button" data-testid="salir-guardada" class="btn-texto text-amber-950 underline" (click)="modo.salir()">Iniciar sesión</button>
+          </div>
+        } @else if (!enLinea()) {
           <p data-testid="sin-conexion" role="status" class="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 md:px-10">
             <app-icono nombre="sinConexion" [tamano]="18" />Sin conexión · Se muestra la información guardada; no puede editar ni controlar equipos.
           </p>
@@ -130,13 +141,14 @@ export class ShellComponent implements OnInit {
   /** Insignia de Alertas (RF-19): no leídas del contexto normal. */
   protected readonly noLeidas = this.alertas.noLeidas;
   protected readonly enLinea = inject(ConectividadService).enLinea;
+  protected readonly modo = inject(ModoGuardadoService);
   /** Banda persistente mientras haya una demostración vigente (RF-35). */
   protected readonly simulacion = computed(() => (this.auth.esAdmin() ? null : this.simulaciones.vigente()));
   protected readonly fechaVirtual = computed(() => {
     const s = this.simulacion();
     return s ? formatearFechaHoraCR(s.instanteVirtualUtc ?? s.inicioVirtualUtc) : '';
   });
-  protected readonly destinos = computed(() => (this.auth.esAdmin() ? ADMIN : HOGAR));
+  protected readonly destinos = computed(() => (this.auth.esAdmin() ? ADMIN : this.modo.activo() ? GUARDADA : HOGAR));
   protected readonly marca = computed(() => (this.auth.esAdmin() ? 'Administración' : 'Mi hogar'));
 
   constructor() {
@@ -150,7 +162,7 @@ export class ShellComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    if (this.auth.esAdmin()) return;
+    if (this.auth.esAdmin() || this.modo.activo()) return;
     void this.realtime.start();
     this.alertas.iniciar();
     void this.simulaciones.cargar().catch(() => null);

@@ -39,6 +39,7 @@ describe('AuthService', () => {
 
     expect(await p).toBe(false);
     expect(auth.autenticado()).toBe(false);
+    expect(auth.ultimaRenovacionRechazada).toBe(true);
   });
 
   it('tokenVigente renueva el token cuando le quedan menos de 30 s, con una sola solicitud para llamadas simultáneas', async () => {

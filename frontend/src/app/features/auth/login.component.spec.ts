@@ -1,10 +1,13 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
+import { BehaviorSubject } from 'rxjs';
 import { vi } from 'vitest';
 import { enviar, escribir, esperar, texto } from '../../shared/pruebas';
 import { LoginComponent } from './login.component';
+import { signal } from '@angular/core';
+import { ModoGuardadoService } from '../../core/offline/modo-guardado.service';
 
 describe('LoginComponent', () => {
   let http: HttpTestingController;
@@ -21,6 +24,40 @@ describe('LoginComponent', () => {
     f.detectChanges();
     return f;
   }
+
+  it('sin red y con una copia guardada ofrece «Ver información guardada (solo lectura)»; si no, no la ofrece', async () => {
+    const disponible = signal(false);
+    const entrar = vi.fn(() => Promise.resolve());
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      imports: [LoginComponent],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: ModoGuardadoService, useValue: { disponible, entrar } }],
+    });
+    const f = crear();
+    const boton = () => f.nativeElement.querySelector('[data-testid="ver-guardada"]') as HTMLButtonElement | null;
+    expect(boton()).toBeNull();
+
+    disponible.set(true);
+    f.detectChanges();
+    expect(boton()?.textContent).toContain('Ver información guardada (solo lectura)');
+    boton()!.click();
+    expect(entrar).toHaveBeenCalled();
+  });
+
+  it('el aviso sigue al parámetro motivo aunque el componente se reutilice en la misma ruta', async () => {
+    const motivo = new BehaviorSubject(convertToParamMap({}));
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      imports: [LoginComponent],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: ActivatedRoute, useValue: { queryParamMap: motivo } }],
+    });
+    const f = crear();
+    expect(texto(f)).not.toContain('Su sesión terminó');
+
+    motivo.next(convertToParamMap({ motivo: 'sesion' }));
+    f.detectChanges();
+    expect(texto(f)).toContain('Su sesión terminó');
+  });
 
   it('valida los campos antes de enviar y muestra el error junto al campo', async () => {
     const f = crear();

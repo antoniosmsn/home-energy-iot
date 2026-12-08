@@ -3,6 +3,8 @@ import { ActivatedRouteSnapshot, Router, RouterStateSnapshot, UrlTree, provideRo
 import { adminGuard, hogarGuard, invitadoGuard } from './guards';
 import { AuthService } from './auth.service';
 import { provideHttpClient } from '@angular/common/http';
+import { signal } from '@angular/core';
+import { ModoGuardadoService } from '../offline/modo-guardado.service';
 
 const sesion = (rol: 'UsuarioHogar' | 'Administrador') => ({ accessToken: 't', expiresUtc: new Date(Date.now() + 600_000).toISOString(), rol, hogarId: rol === 'UsuarioHogar' ? 1 : null });
 
@@ -32,6 +34,18 @@ describe('guards', () => {
     auth.establecer(sesion('Administrador'));
     expect(correr(adminGuard)).toBe(true);
     expect(url(correr(hogarGuard))).toBe('/admin/users');
+  });
+
+  it('sin sesión, en el modo de información guardada solo entran las rutas marcadas sinConexion; las demás van a Inicio', () => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), { provide: ModoGuardadoService, useValue: { activo: signal(true) } }] });
+    router = TestBed.inject(Router);
+    const ruta = (sinConexion: boolean) => ({ data: { sinConexion } }) as unknown as ActivatedRouteSnapshot;
+    const guarda = (sinConexion: boolean) => TestBed.runInInjectionContext(() => hogarGuard(ruta(sinConexion), { url: '/x' } as RouterStateSnapshot));
+
+    expect(guarda(true)).toBe(true);
+    expect(url(guarda(false))).toBe('/home');
+    expect(url(correr(adminGuard))).toBe('/login');
   });
 
   it('con sesión, las páginas de invitado llevan al inicio del rol', () => {
