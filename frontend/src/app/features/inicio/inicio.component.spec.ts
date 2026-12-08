@@ -1,79 +1,102 @@
 import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { DispositivosApi } from '../../core/api/dispositivos.api';
+import { Dispositivo } from '../../core/api/modelos';
 import { ConsumoActualizado, ConsumoRealtimeService, EstadoConexion } from '../../core/realtime/consumo-realtime.service';
+import { RELOJ } from '../../shared/reloj';
 import { InicioComponent } from './inicio.component';
 
-class FakeConsumoRealtimeService {
-  readonly ultimoEvento = signal<ConsumoActualizado | null>(null);
-  readonly estado = signal<EstadoConexion>('conectando');
-  readonly lecturas = computed(() => {
-    const e = this.ultimoEvento();
-    return e ? [e] : [];
-  });
-  iniciado = 0;
-  start(): Promise<void> {
-    this.iniciado++;
-    return Promise.resolve();
-  }
+const AHORA = Date.parse('2026-12-07T18:00:10Z');
+
+class FakeRealtime {
+  readonly estado = signal<EstadoConexion>('conectado');
+  readonly eventos = signal<ConsumoActualizado[]>([]);
+  readonly lecturas = computed(() => this.eventos());
+  start = () => Promise.resolve();
 }
 
+const equipo = (dispositivoId: number, nombre: string, habitacion = 'Cocina') => ({ dispositivoId, nombre, habitacion, tipo: 'Refrigeradora' }) as Dispositivo;
+const lectura = (dispositivoId: number, potenciaW: number, actualizadoUtc = '2026-12-07T18:00:05Z') => ({ dispositivoId, potenciaW, actualizadoUtc, contexto: 'normal' });
+
 describe('InicioComponent', () => {
-  let servicio: FakeConsumoRealtimeService;
+  let rt: FakeRealtime;
+  let equipos: Dispositivo[] | Error;
 
   async function render(): Promise<HTMLElement> {
-    const fixture = TestBed.createComponent(InicioComponent);
-    await fixture.whenStable();
-    return fixture.nativeElement as HTMLElement;
+    const f = TestBed.createComponent(InicioComponent);
+    await f.whenStable();
+    f.detectChanges();
+    return f.nativeElement as HTMLElement;
   }
 
-  beforeEach(async () => {
-    servicio = new FakeConsumoRealtimeService();
-    await TestBed.configureTestingModule({
+  beforeEach(() => {
+    rt = new FakeRealtime();
+    equipos = [equipo(1, 'Refri cocina'), equipo(2, 'Televisor', 'Sala')];
+    TestBed.configureTestingModule({
       imports: [InicioComponent],
-      providers: [{ provide: ConsumoRealtimeService, useValue: servicio }],
-    }).compileComponents();
+      providers: [
+        provideRouter([]),
+        { provide: ConsumoRealtimeService, useValue: rt },
+        { provide: DispositivosApi, useValue: { listar: () => (equipos instanceof Error ? Promise.reject(equipos) : Promise.resolve(equipos)) } },
+        { provide: RELOJ, useValue: () => AHORA },
+      ],
+    });
   });
 
-  it('muestra el título con la marca de datos simulados e inicia la conexión', async () => {
+  it('rotula los datos como simulados y muestra "Sin lecturas" en lugar de 0 W', async () => {
     const el = await render();
-    expect(el.querySelector('h1')?.textContent).toContain('Mi hogar · Datos simulados');
-    expect(servicio.iniciado).toBe(1);
-  });
-
-  it('muestra "Sin lecturas" cuando no hay eventos (no 0 W)', async () => {
-    const el = await render();
-    expect(el.textContent).toContain('Sin lecturas');
+    expect(el.querySelector('h1')?.textContent).toContain('Mi hogar');
+    expect(el.textContent).toContain('Datos simulados');
+    expect(el.querySelector('[data-testid="sin-lecturas"]')).not.toBeNull();
     expect(el.textContent).not.toContain('0 W');
   });
 
-  it('muestra potencia y "Última actualización" al recibir un evento', async () => {
-    servicio.estado.set('conectado');
-    servicio.ultimoEvento.set({ dispositivoId: 1, potenciaW: 482, actualizadoUtc: '2026-12-07T18:00:05Z', contexto: 'normal' });
-
+  it('muestra la potencia de cada equipo con su nombre y la suma del hogar', async () => {
+    rt.eventos.set([lectura(1, 100), lectura(2, 75.5)]);
     const el = await render();
 
-    expect(el.querySelector('[data-testid="potencia-dispositivo-1"]')?.textContent?.trim()).toBe('482 W');
-    expect(el.textContent).toContain('Última actualización');
-    expect(el.textContent).toContain('12:00:05');
-    expect(el.textContent).not.toContain('Sin lecturas');
+    expect(el.querySelector('[data-testid="potencia-dispositivo-1"]')?.textContent?.trim()).toBe('100 W');
+    expect(el.querySelector('[data-testid="potencia-total"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('175,5 W');
+    expect(el.textContent).toContain('Refri cocina');
+    expect(el.textContent).toContain('Última lectura');
+    expect(el.textContent).toContain('2 de 2 equipos con lectura');
   });
 
-  it('muestra el estado "Sin conexión" cuando estado = desconectado', async () => {
-    servicio.estado.set('desconectado');
+  it('marca como desactualizada una lectura de hace más de 15 s y no la suma', async () => {
+    rt.eventos.set([lectura(1, 100), lectura(2, 75, '2026-12-07T17:59:40Z')]);
+    const el = await render();
+
+    expect(el.querySelector('[data-testid="estado-lectura-2"]')?.textContent).toContain('Desactualizada');
+    expect(el.querySelector('[data-testid="potencia-total"]')?.textContent?.trim()).toBe('100 W');
+  });
+
+  it('dice "Sin conexión" con texto cuando se pierde el tiempo real', async () => {
+    rt.estado.set('desconectado');
     const el = await render();
     expect(el.querySelector('[data-testid="estado-conexion"]')?.textContent).toContain('Sin conexión');
   });
 
-  it('muestra una tarjeta por dispositivo con su propia potencia', async () => {
-    const lecturas = signal<ConsumoActualizado[]>([
-      { dispositivoId: 1, potenciaW: 100, actualizadoUtc: '2026-12-07T18:00:05Z', contexto: 'normal' },
-      { dispositivoId: 2, potenciaW: 75, actualizadoUtc: '2026-12-07T18:00:05Z', contexto: 'normal' },
-    ]);
-    TestBed.overrideProvider(ConsumoRealtimeService, { useValue: { ...servicio, start: () => Promise.resolve(), lecturas } });
-
+  it('sin equipos invita a agregar el primero', async () => {
+    equipos = [];
     const el = await render();
+    expect(el.textContent).toContain('Aún no registra equipos');
+    expect(el.querySelector('a[href="/devices/new"]')).not.toBeNull();
+  });
 
-    expect(el.querySelector('[data-testid="potencia-dispositivo-1"]')?.textContent?.trim()).toBe('100 W');
-    expect(el.querySelector('[data-testid="potencia-dispositivo-2"]')?.textContent?.trim()).toBe('75 W');
+  it('tras recargar, un equipo con lectura guardada espera la siguiente muestra sin mostrar 0 W', async () => {
+    equipos = [{ ...equipo(1, 'Refri cocina'), ultimaLecturaUtc: '2026-12-07T18:00:05Z' }];
+    const el = await render();
+    expect(el.textContent).toContain('Esperando lectura');
+    expect(el.textContent).toContain('12:00:05');
+    expect(el.textContent).not.toContain('0 W');
+  });
+
+  it('una lectura de un equipo que no está en la lista se muestra igual', async () => {
+    equipos = new Error('sin red');
+    rt.eventos.set([lectura(1, 482)]);
+    const el = await render();
+    expect(el.querySelector('[data-testid="potencia-dispositivo-1"]')?.textContent?.trim()).toBe('482 W');
+    expect(el.textContent).toContain('Dispositivo 1');
   });
 });

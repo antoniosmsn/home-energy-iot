@@ -1,7 +1,27 @@
 import { Routes } from '@angular/router';
+import { adminGuard, hogarGuard, invitadoGuard } from './core/auth/guards';
 
+// Rutas de XVI-H-2; Consumo, Alertas y Simulación llegan en los incrementos 2 y 3.
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'home' },
-  { path: 'home', title: 'Mi hogar', loadComponent: () => import('./features/inicio/inicio.component').then((m) => m.InicioComponent) },
+  { path: 'login', title: 'Iniciar sesión', canActivate: [invitadoGuard], loadComponent: () => import('./features/auth/login.component').then((m) => m.LoginComponent) },
+  { path: 'register', title: 'Crear cuenta', canActivate: [invitadoGuard], loadComponent: () => import('./features/auth/registro.component').then((m) => m.RegistroComponent) },
+  { path: 'recover', title: 'Recuperar contraseña', loadComponent: () => import('./features/auth/recuperar.component').then((m) => m.RecuperarComponent) },
+  { path: 'reset', title: 'Nueva contraseña', loadComponent: () => import('./features/auth/restablecer.component').then((m) => m.RestablecerComponent) },
+  {
+    path: '',
+    loadComponent: () => import('./shell/shell.component').then((m) => m.ShellComponent),
+    children: [
+      { path: 'home', title: 'Mi hogar', canActivate: [hogarGuard], loadComponent: () => import('./features/inicio/inicio.component').then((m) => m.InicioComponent) },
+      { path: 'devices', title: 'Equipos', canActivate: [hogarGuard], loadComponent: () => import('./features/dispositivos/dispositivos.component').then((m) => m.DispositivosComponent) },
+      { path: 'devices/new', title: 'Agregar equipo', canActivate: [hogarGuard], loadComponent: () => import('./features/dispositivos/dispositivo-form.component').then((m) => m.DispositivoFormComponent) },
+      { path: 'devices/:id', title: 'Equipo', canActivate: [hogarGuard], loadComponent: () => import('./features/dispositivos/dispositivo-form.component').then((m) => m.DispositivoFormComponent) },
+      { path: 'settings', title: 'Ajustes', canActivate: [hogarGuard], loadComponent: () => import('./features/ajustes/ajustes.component').then((m) => m.AjustesComponent) },
+      { path: 'admin/users', title: 'Usuarios', canActivate: [adminGuard], loadComponent: () => import('./features/admin/usuarios.component').then((m) => m.UsuariosComponent) },
+      { path: 'admin/device-types', title: 'Tipos de dispositivo', canActivate: [adminGuard], loadComponent: () => import('./features/admin/tipos.component').then((m) => m.TiposComponent) },
+      { path: 'admin/health', title: 'Salud del sistema', canActivate: [adminGuard], loadComponent: () => import('./features/admin/salud.component').then((m) => m.SaludComponent) },
+      { path: 'admin/logs', title: 'Bitácora', canActivate: [adminGuard], loadComponent: () => import('./features/admin/bitacora.component').then((m) => m.BitacoraComponent) },
+    ],
+  },
   { path: '**', redirectTo: 'home' },
 ];

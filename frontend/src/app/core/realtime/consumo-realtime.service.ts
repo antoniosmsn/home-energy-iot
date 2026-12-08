@@ -1,5 +1,6 @@
-import { Injectable, OnDestroy, computed, signal } from '@angular/core';
+import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
 import { HubConnection, HubConnectionBuilder, LogLevel } from '@microsoft/signalr';
+import { AuthService } from '../auth/auth.service';
 
 /** Evento `ConsumptionUpdated` del hub `/hubs/energy` (payload ConsumoActualizadoEvento del backend). */
 export interface ConsumoActualizado {
@@ -11,14 +12,16 @@ export interface ConsumoActualizado {
 
 export type EstadoConexion = 'conectando' | 'conectado' | 'desconectado';
 
-const REINTENTO_INICIAL_MS = 5000;
+const REINTENTO_MS = 5000;
 
 /**
- * Conexión SignalR de la PWA (RF-15). `withAutomaticReconnect` cubre las caídas después de conectar; si el
- * primer intento falla (backend aún sin levantar), se reintenta cada 5 s.
+ * Conexión SignalR de la PWA (RF-15). El hub exige el JWT de la sesión (`accessTokenFactory`); el grupo del hogar lo
+ * decide el servidor. `withAutomaticReconnect` cubre caídas después de conectar; si un intento falla se reintenta cada
+ * 5 s. Al terminar la sesión se detiene y se borran las lecturas, que pertenecen a la cuenta.
  */
 @Injectable({ providedIn: 'root' })
 export class ConsumoRealtimeService implements OnDestroy {
+  private readonly auth = inject(AuthService);
   readonly ultimoEvento = signal<ConsumoActualizado | null>(null);
   readonly estado = signal<EstadoConexion>('conectando');
   private readonly porDispositivo = signal<ReadonlyMap<number, ConsumoActualizado>>(new Map());
@@ -26,15 +29,27 @@ export class ConsumoRealtimeService implements OnDestroy {
   readonly lecturas = computed(() => [...this.porDispositivo().values()].sort((a, b) => a.dispositivoId - b.dispositivoId));
 
   private connection?: HubConnection;
-  private iniciada = false;
-  private destruido = false;
+  private activo = false;
   private reintento?: ReturnType<typeof setTimeout>;
+  private readonly suscripcion = this.auth.salida$.subscribe(() => void this.detener());
 
   async start(): Promise<void> {
-    if (this.iniciada) return;
-    this.iniciada = true;
+    if (this.activo) return;
+    this.activo = true;
     this.connection = this.crearConexion();
     await this.conectar();
+  }
+
+  /** Detiene la conexión y olvida las lecturas (cambio o cierre de sesión). */
+  async detener(): Promise<void> {
+    this.activo = false;
+    clearTimeout(this.reintento);
+    const c = this.connection;
+    this.connection = undefined;
+    this.porDispositivo.set(new Map());
+    this.ultimoEvento.set(null);
+    this.estado.set('conectando');
+    await c?.stop();
   }
 
   /** Registra un evento; una lectura más antigua que la vigente del mismo dispositivo se ignora. */
@@ -46,18 +61,19 @@ export class ConsumoRealtimeService implements OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.destruido = true;
-    clearTimeout(this.reintento);
-    void this.connection?.stop();
+    this.suscripcion.unsubscribe();
+    void this.detener();
   }
 
   private async conectar(): Promise<void> {
-    if (this.destruido || !this.connection) return;
+    const c = this.connection;
+    if (!this.activo || !c) return;
     this.estado.set('conectando');
     try {
-      await this.connection.start();
-      this.estado.set('conectado');
+      await c.start();
+      if (c === this.connection) this.estado.set('conectado');
     } catch {
+      if (c !== this.connection) return;
       this.estado.set('desconectado');
       this.programarReintento();
     }
@@ -65,14 +81,18 @@ export class ConsumoRealtimeService implements OnDestroy {
 
   private crearConexion(): HubConnection {
     const connection = new HubConnectionBuilder()
-      .withUrl('/hubs/energy')
+      .withUrl('/hubs/energy', { accessTokenFactory: async () => (await this.auth.tokenVigente()) ?? '' })
       .withAutomaticReconnect()
       .configureLogging(LogLevel.Warning)
       .build();
-    connection.on('ConsumptionUpdated', (evento: ConsumoActualizado) => this.registrar(evento));
-    connection.onreconnecting(() => this.estado.set('conectando'));
-    connection.onreconnected(() => this.estado.set('conectado'));
+    connection.on('ConsumptionUpdated', (evento: ConsumoActualizado) => {
+      // Un evento tardío de la conexión de la cuenta anterior no se mezcla con la nueva.
+      if (connection === this.connection) this.registrar(evento);
+    });
+    connection.onreconnecting(() => connection === this.connection && this.estado.set('conectando'));
+    connection.onreconnected(() => connection === this.connection && this.estado.set('conectado'));
     connection.onclose(() => {
+      if (connection !== this.connection) return;
       this.estado.set('desconectado');
       this.programarReintento();
     });
@@ -80,8 +100,8 @@ export class ConsumoRealtimeService implements OnDestroy {
   }
 
   private programarReintento(): void {
-    if (this.destruido) return;
+    if (!this.activo) return;
     clearTimeout(this.reintento);
-    this.reintento = setTimeout(() => void this.conectar(), REINTENTO_INICIAL_MS);
+    this.reintento = setTimeout(() => void this.conectar(), REINTENTO_MS);
   }
 }
