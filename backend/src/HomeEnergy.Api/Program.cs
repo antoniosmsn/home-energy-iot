@@ -5,6 +5,8 @@ using HomeEnergy.Api.Security;
 using HomeEnergy.DataAccess;
 using HomeEnergy.DataAccess.Migrations;
 using HomeEnergy.Integrations.Mqtt;
+using HomeEnergy.Modules.Admin.BusinessLogic;
+using HomeEnergy.Modules.Admin.Repositories;
 using HomeEnergy.Modules.Audit.Repositories;
 using HomeEnergy.Modules.Devices.BusinessLogic;
 using HomeEnergy.Modules.Devices.Repositories;
@@ -18,6 +20,7 @@ using HomeEnergy.Modules.Telemetry.BusinessLogic;
 using HomeEnergy.Modules.Telemetry.Repositories;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
+using Microsoft.AspNetCore.SignalR;
 
 const string CorsDesarrollo = "pwa-desarrollo";
 
@@ -41,6 +44,13 @@ builder.Services.AddScoped<IHogarRepository, HogarRepository>();
 builder.Services.AddScoped<IDispositivoRepository, DispositivoRepository>();
 builder.Services.AddScoped<ITipoDispositivoRepository, TipoDispositivoRepository>();
 builder.Services.AddScoped<DevicesService>();
+builder.Services.AddScoped<IAdminRepository, AdminRepository>();
+builder.Services.AddScoped<AdminService>();
+
+// Tiempo real autenticado: registro conexión → sesión, filtro y barrido de sesiones (RNF-06).
+builder.Services.AddSingleton<ConexionesHub>();
+builder.Services.AddSingleton<IConexionesTiempoReal>(sp => sp.GetRequiredService<ConexionesHub>());
+builder.Services.AddHostedService<BarridoSesionesHub>();
 
 // Identidad: ASP.NET Core Identity con almacenes Dapper y verificador Argon2id (RNF-06); sesiones JWT revocables.
 builder.Services.AddScoped<IIdentityRepository, IdentityRepository>();
@@ -73,7 +83,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<MqttTelemetryListe
 
 builder.Services.AddControllers(o => o.ModelMetadataDetailsProviders.Add(new SystemTextJsonValidationMetadataProvider()));
 builder.Services.AddProblemDetails();
-builder.Services.AddSignalR();
+builder.Services.AddSignalR(o => o.AddFilter<SesionHubFilter>());
 builder.Services.AddOpenApi();
 builder.Services.AddCors(o => o.AddPolicy(CorsDesarrollo, p => p
     .WithOrigins(builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [])
@@ -97,8 +107,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
-// Temporal hasta la tarea 4 del incremento 1 (hub autenticado): el esqueleto sigue sin token (H-010).
-app.MapHub<EnergyHub>(EnergyHub.Path).AllowAnonymous();
+app.MapHub<EnergyHub>(EnergyHub.Path, o => o.CloseOnAuthenticationExpiration = true);
 
 await app.RunAsync();
 

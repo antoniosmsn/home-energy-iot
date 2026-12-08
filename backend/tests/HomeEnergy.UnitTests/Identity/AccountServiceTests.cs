@@ -24,7 +24,7 @@ public sealed class AccountServiceTests
     {
         var users = new UserManager<UsuarioIdentity>(new DapperUserStore(_repo), Options.Create(new IdentityOptions()), _hasher,
             [], [], new UpperInvariantLookupNormalizer(), new IdentityErrorDescriber(), null!, NullLogger<UserManager<UsuarioIdentity>>.Instance);
-        _service = new AccountService(users, _repo, _bitacora, new FakeEmail(), Options.Create(new CuentaOptions()),
+        _service = new AccountService(users, _repo, _bitacora, new FakeEmail(), new SinConexiones(), Options.Create(new CuentaOptions()),
             new FakeTimeProvider(), NullLogger<AccountService>.Instance);
     }
 
@@ -103,6 +103,17 @@ public sealed class AccountServiceTests
         }
 
         public Task<Pagina<EventoBitacora>> ListarAsync(int page, int pageSize, CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    private sealed class SinConexiones : IConexionesTiempoReal
+    {
+        public void CerrarSesiones(IEnumerable<Guid> sesiones)
+        {
+        }
+
+        public void CerrarUsuario(int usuarioId)
+        {
+        }
     }
 
     private sealed class FakeEmail : IEmailSender

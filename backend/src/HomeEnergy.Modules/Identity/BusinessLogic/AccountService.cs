@@ -17,6 +17,7 @@ public sealed class AccountService(
     IIdentityRepository repo,
     IBitacoraRepository bitacora,
     IEmailSender email,
+    IConexionesTiempoReal conexiones,
     IOptions<CuentaOptions> options,
     TimeProvider time,
     ILogger<AccountService> logger)
@@ -97,6 +98,7 @@ public sealed class AccountService(
     public async Task CerrarSesionAsync(Guid sesionId, int usuarioId, CancellationToken ct)
     {
         await repo.RevocarSesionAsync(sesionId, ct);
+        conexiones.CerrarSesiones([sesionId]);
         await bitacora.RegistrarAsync(usuarioId, "SESION_CERRADA", Origen, null, ct);
     }
 
@@ -152,7 +154,9 @@ public sealed class AccountService(
             await bitacora.RegistrarAsync(u.UsuarioId, "ELIMINACION_RECHAZADA", Origen, "Contraseña incorrecta", ct);
             return new ResultadoEliminacion.ContrasenaIncorrecta();
         }
-        return new ResultadoEliminacion.Eliminada(await repo.EliminarCuentaAsync(usuarioId, ct));
+        var dispositivos = await repo.EliminarCuentaAsync(usuarioId, ct);
+        conexiones.CerrarUsuario(usuarioId);
+        return new ResultadoEliminacion.Eliminada(dispositivos);
     }
 
     /// <summary>Crea la cuenta administradora configurada si no existe (RF-34: el rol se crea por configuración).</summary>

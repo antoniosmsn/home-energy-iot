@@ -13,7 +13,6 @@ public static class LocalEnvironment
         ("MQTT_PORT", "Mqtt:Port"),
         ("MQTT_BACKEND_USER", "Mqtt:User"),
         ("MQTT_BACKEND_PASSWORD", "Mqtt:Password"),
-        ("SKELETON_HOGAR_ID", "Skeleton:HogarId"),
         ("JWT_KEY", "Jwt:Key"),
         ("ADMIN_EMAIL", "Admin:Correo"),
         ("ADMIN_PASSWORD", "Admin:Contrasena"),

@@ -1,12 +1,16 @@
+using HomeEnergy.Api.Security;
+using HomeEnergy.Modules.Identity.Repositories;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 
 namespace HomeEnergy.Api.Hubs;
 
 /// <summary>
-/// Hub de tiempo real de la PWA (sección XV-B del paper). En la fase 0 no hay autenticación (hallazgo H-010):
-/// solo en Development, cada conexión se une al grupo del hogar demo. La fase 1 lo reemplaza por el hogar del JWT.
+/// Hub de tiempo real de la PWA (XV-B, XVI-F-6). Solo cuentas de hogar; cada conexión se une al grupo normal del hogar
+/// de su token, nunca a uno indicado por el cliente (RNF-02). Cierra el hallazgo H-010.
 /// </summary>
-public sealed class EnergyHub(IHostEnvironment environment, IConfiguration configuration) : Hub
+[Authorize(Policy = Politicas.Hogar)]
+public sealed class EnergyHub(ConexionesHub conexiones, IIdentityRepository identidad) : Hub
 {
     public const string Path = "/hubs/energy";
     public const string ConsumptionUpdated = nameof(ConsumptionUpdated);
@@ -15,8 +19,21 @@ public sealed class EnergyHub(IHostEnvironment environment, IConfiguration confi
 
     public override async Task OnConnectedAsync()
     {
-        if (environment.IsDevelopment())
-            await Groups.AddToGroupAsync(Context.ConnectionId, GrupoNormal(configuration.GetValue("Skeleton:HogarId", 1)));
+        // Registrar antes de revalidar: una revocación concurrente la encuentra en el registro o la detecta esta validación.
+        conexiones.Registrar(Context);
+        if (!(await identidad.ValidarSesionAsync(Context.User!.SesionId(), tocarActividad: false, Context.ConnectionAborted)).Valida)
+        {
+            conexiones.Quitar(Context.ConnectionId);
+            Context.Abort();
+            return;
+        }
+        await Groups.AddToGroupAsync(Context.ConnectionId, GrupoNormal(Context.User!.HogarId()));
         await base.OnConnectedAsync();
+    }
+
+    public override Task OnDisconnectedAsync(Exception? exception)
+    {
+        conexiones.Quitar(Context.ConnectionId);
+        return base.OnDisconnectedAsync(exception);
     }
 }

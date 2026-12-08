@@ -11,7 +11,7 @@ using MQTTnet.Protocol;
 
 namespace HomeEnergy.IntegrationTests.Api;
 
-/// <summary>Arranque del backend, salud y flujo MQTT → SQL → SignalR del esqueleto (RF-09, RF-10, RF-15 parcial).</summary>
+/// <summary>Arranque del backend, salud y flujo MQTT → SQL → SignalR autenticado del hogar demo (RF-09, RF-10, RF-15 parcial).</summary>
 public sealed class ApiHostTests(SqlServerFixture sql)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -75,8 +75,15 @@ public sealed class ApiHostTests(SqlServerFixture sql)
         await using var api = new ApiFactory(cs, broker.Port);
         var http = api.CreateClient();
 
+        // La cuenta demo de la semilla administra el hogar 1 (contraseña de desarrollo Seed:DemoPassword).
+        var demo = await ApiSesion.EntrarAsync(api, "demo@local.test", ApiFactory.DemoContrasena);
+        var token = demo.DefaultRequestHeaders.Authorization!.Parameter;
         var hub = new HubConnectionBuilder()
-            .WithUrl(new Uri(api.Server.BaseAddress, "/hubs/energy"), o => o.HttpMessageHandlerFactory = _ => api.Server.CreateHandler())
+            .WithUrl(new Uri(api.Server.BaseAddress, "/hubs/energy"), o =>
+            {
+                o.HttpMessageHandlerFactory = _ => api.Server.CreateHandler();
+                o.AccessTokenProvider = () => Task.FromResult<string?>(token);
+            })
             .Build();
         var recibido = new TaskCompletionSource<Consumo>(TaskCreationOptions.RunContinuationsAsynchronously);
         hub.On<Consumo>("ConsumptionUpdated", c => recibido.TrySetResult(c));

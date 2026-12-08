@@ -39,7 +39,6 @@ public sealed class ApiFactory(string connectionString, int mqttPort, IReadOnlyD
         builder.UseSetting("Mqtt:Port", mqttPort.ToString(System.Globalization.CultureInfo.InvariantCulture));
         builder.UseSetting("Mqtt:UseTls", "false");
         builder.UseSetting("Mqtt:ClientId", "api-test-" + Guid.NewGuid().ToString("N"));
-        builder.UseSetting("Skeleton:HogarId", "1");
         builder.UseSetting("Jwt:Key", JwtKey);
         builder.UseSetting("Mail:MailboxPath", Mailbox);
         builder.UseSetting("Admin:Correo", AdminCorreo);
