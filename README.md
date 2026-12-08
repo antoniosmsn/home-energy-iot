@@ -116,6 +116,14 @@ Los comandos usan Bash (Git Bash en Windows) y se ejecutan desde la raíz del re
 hacen falta Docker, Bash y OpenSSL. La verificación desde un clon limpio (`verify-cp24.sh`) usa además Git, curl y
 Python 3.10 o posterior.
 
+En PowerShell, `bash` no es Git Bash: abre `C:\Windows\System32\bash.exe`, el lanzador de WSL, que falla con
+`execvpe(/bin/bash) failed` si no hay una distribución de Linux instalada. Abra una terminal de Git Bash, o desde
+PowerShell llame a Git Bash por su ruta:
+
+```powershell
+& "C:\Program Files\Git\bin\bash.exe" infrastructure/certs/generate-dev-certs.sh
+```
+
 ## Desarrollo local
 
 En desarrollo, solo la infraestructura (SQL Server y Mosquitto) corre en Docker. El backend, el simulador y la PWA
