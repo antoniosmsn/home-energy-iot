@@ -32,4 +32,48 @@ aplicación. El paper es la especificación; cada desviación o vacío está en
 
 ## Desarrollo local
 
-Ver la sección completa al cierre de la fase 0.
+En desarrollo solo la infraestructura (SQL Server y Mosquitto) corre en Docker; el backend, el simulador y la
+PWA corren directamente para depurarlos con comodidad. Los comandos usan Bash (Git Bash en Windows).
+
+### 1. Configuración y certificados (una sola vez)
+
+```bash
+cp .env.example .env                              # cambie las contraseñas
+bash infrastructure/certs/generate-dev-certs.sh   # CA local y certificado del broker (infrastructure/certs/out/)
+dotnet dev-certs https --trust                    # certificado HTTPS de desarrollo del backend
+```
+
+### 2. Infraestructura
+
+```bash
+docker compose -f docker-compose.dev.yml --env-file .env up -d
+bash infrastructure/scripts/verify-dev-infra.sh   # SQL, TLS, autenticación y ACL del broker
+```
+
+### 3. Aplicación (una terminal por componente)
+
+```bash
+# Backend: crea la base, aplica las migraciones y la semilla del hogar demo; https://localhost:5001
+dotnet run --project backend/src/HomeEnergy.Api --launch-profile https
+
+# Simulador: una muestra del dispositivo demo cada 5 s
+cd simulator && py -3.12 -m venv .venv && .venv/Scripts/python -m pip install -e ".[dev]"
+.venv/Scripts/python -m home_energy_sim
+
+# PWA: http://localhost:4200 (proxy de /api y /hubs al backend)
+cd frontend && npm ci && npm start
+```
+
+`GET https://localhost:5001/api/v1/health` responde `{"sql":"ok","mqtt":"conectado",...}` cuando todo está
+arriba. En Linux o macOS, use `.venv/bin/python` en lugar de `.venv/Scripts/python`.
+
+### Pruebas
+
+| Suite | Comando | Requiere |
+|-------|---------|----------|
+| Backend (unitarias e integración) | `dotnet test --solution backend/HomeEnergy.slnx` | Docker (Testcontainers) |
+| Simulador | `cd simulator && .venv/Scripts/python -m pytest` | — |
+| PWA | `cd frontend && npx ng test --watch=false` | — |
+| Punta a punta | `cd tests/e2e && npm ci && npx playwright install chromium && npx playwright test` | Infraestructura arriba y `.env`; arranca backend, PWA y simulador si no están corriendo |
+
+La integración continua (`.github/workflows/ci.yml`) ejecuta las tres primeras en cada push.
