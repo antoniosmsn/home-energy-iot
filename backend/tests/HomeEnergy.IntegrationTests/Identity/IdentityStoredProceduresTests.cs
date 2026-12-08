@@ -325,6 +325,46 @@ public sealed class IdentityStoredProceduresTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task Actualizar_usuario_cambia_nombre_y_hash_sin_tocar_sesiones()
+    {
+        await using var c = await AbrirAsync(await MigratedDatabase.CreateAsync(sql));
+        var r = await RegistrarAsync(c, "ana@example.com");
+        await c.ExecuteAsync("[identity].PRC_SESION_CREAR", new { SesionId = Guid.NewGuid(), UsuarioId = r.UsuarioId, HashRefresh = Hash() }, commandType: CommandType.StoredProcedure);
+
+        await c.ExecuteAsync("[identity].PRC_USUARIO_ACTUALIZAR", new { UsuarioId = r.UsuarioId, Nombre = "Ana María", HashContrasena = "$argon2id$rehash" }, commandType: CommandType.StoredProcedure);
+
+        Assert.Equal(("Ana María", "$argon2id$rehash"), await c.QuerySingleAsync<(string, string)>("SELECT Nombre, HashContrasena FROM [identity].Usuario"));
+        Assert.Null(await c.ExecuteScalarAsync<DateTime?>("SELECT RevocadaUtc FROM [identity].Sesion"));
+    }
+
+    [Fact]
+    public async Task Crear_sesion_con_un_hash_que_ya_no_es_el_vigente_o_cuenta_inactiva_no_crea_la_sesion()
+    {
+        await using var c = await AbrirAsync(await MigratedDatabase.CreateAsync(sql));
+        var r = await RegistrarAsync(c, "ana@example.com");
+
+        var vigente = await Sp<bool>(c, "[identity].PRC_SESION_CREAR_VERIFICADA", new { SesionId = Guid.NewGuid(), UsuarioId = r.UsuarioId, HashRefresh = Hash(), HashContrasena = "$argon2id$x" });
+        var viejo = await Sp<bool>(c, "[identity].PRC_SESION_CREAR_VERIFICADA", new { SesionId = Guid.NewGuid(), UsuarioId = r.UsuarioId, HashRefresh = Hash(), HashContrasena = "$argon2id$viejo" });
+        await c.ExecuteAsync("UPDATE [identity].Usuario SET Activo = 0");
+        var inactiva = await Sp<bool>(c, "[identity].PRC_SESION_CREAR_VERIFICADA", new { SesionId = Guid.NewGuid(), UsuarioId = r.UsuarioId, HashRefresh = Hash(), HashContrasena = "$argon2id$x" });
+
+        Assert.Equal((true, false, false), (vigente, viejo, inactiva));
+        Assert.Equal(1, await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM [identity].Sesion"));
+    }
+
+    [Fact]
+    public async Task Rehash_con_un_hash_anterior_que_ya_cambio_no_sobrescribe_la_contrasena_nueva()
+    {
+        await using var c = await AbrirAsync(await MigratedDatabase.CreateAsync(sql));
+        var r = await RegistrarAsync(c, "ana@example.com");
+        await c.ExecuteAsync("UPDATE [identity].Usuario SET HashContrasena = '$argon2id$restablecida'");
+
+        await c.ExecuteAsync("[identity].PRC_USUARIO_ACTUALIZAR", new { UsuarioId = r.UsuarioId, Nombre = "Ana", HashContrasena = "$argon2id$rehash", HashAnterior = "$argon2id$x" }, commandType: CommandType.StoredProcedure);
+
+        Assert.Equal("$argon2id$restablecida", await c.ExecuteScalarAsync<string>("SELECT HashContrasena FROM [identity].Usuario"));
+    }
+
+    [Fact]
     public async Task Crear_administrador_sin_hogar_es_idempotente()
     {
         await using var c = await AbrirAsync(await MigratedDatabase.CreateAsync(sql));

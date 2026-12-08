@@ -2,6 +2,8 @@
   <ItemGroup>
     <PackageReference Include="Dapper" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Identity.Core" />
+    <PackageReference Include="Sodium.Core" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\HomeEnergy.DataAccess\HomeEnergy.DataAccess.csproj" />

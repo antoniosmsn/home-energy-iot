@@ -1,12 +1,21 @@
 using HomeEnergy.Api.Configuration;
 using HomeEnergy.Api.Hubs;
+using HomeEnergy.Api.Infrastructure;
+using HomeEnergy.Api.Security;
 using HomeEnergy.DataAccess;
 using HomeEnergy.DataAccess.Migrations;
 using HomeEnergy.Integrations.Mqtt;
 using HomeEnergy.Modules.Audit.Repositories;
 using HomeEnergy.Modules.Devices.Repositories;
+using HomeEnergy.Modules.Identity.BusinessLogic;
+using HomeEnergy.Modules.Identity.Models;
+using HomeEnergy.Modules.Identity.Repositories;
+using HomeEnergy.Modules.Identity.Security;
+using HomeEnergy.Modules.Identity.Stores;
 using HomeEnergy.Modules.Telemetry.BusinessLogic;
 using HomeEnergy.Modules.Telemetry.Repositories;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
 
 const string CorsDesarrollo = "pwa-desarrollo";
 
@@ -25,6 +34,30 @@ builder.Services.AddScoped<IMedicionRepository, MedicionRepository>();
 builder.Services.AddScoped<IDispositivoContextoRepository, DispositivoContextoRepository>();
 builder.Services.AddScoped<ITelemetryService, TelemetryService>();
 builder.Services.AddSingleton<IConsumoNotifier, SignalRConsumoNotifier>();
+builder.Services.AddScoped<IBitacoraRepository, BitacoraRepository>();
+
+// Identidad: ASP.NET Core Identity con almacenes Dapper y verificador Argon2id (RNF-06); sesiones JWT revocables.
+builder.Services.AddScoped<IIdentityRepository, IdentityRepository>();
+builder.Services.AddSingleton<IPasswordHasher<UsuarioIdentity>, Argon2idPasswordHasher>();
+builder.Services.AddIdentityCore<UsuarioIdentity>(o =>
+    {
+        o.User.RequireUniqueEmail = true;
+        o.User.AllowedUserNameCharacters = "";
+        o.Password.RequiredLength = PoliticaContrasena.Minimo;
+        o.Password.RequireDigit = false;
+        o.Password.RequireLowercase = false;
+        o.Password.RequireUppercase = false;
+        o.Password.RequireNonAlphanumeric = false;
+        o.Password.RequiredUniqueChars = 1;
+    })
+    .AddRoles<RolIdentity>()
+    .AddUserStore<DapperUserStore>()
+    .AddRoleStore<DapperRoleStore>();
+builder.Services.Configure<CuentaOptions>(builder.Configuration.GetSection(CuentaOptions.Section));
+builder.Services.AddScoped<AccountService>();
+var buzon = CarpetaBuzon(builder.Configuration, builder.Environment);
+builder.Services.AddSingleton<IEmailSender>(sp => new FileMailboxEmailSender(buzon, sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddAutenticacionJwt(builder.Configuration);
 
 // MQTT
 builder.Services.Configure<MqttOptions>(builder.Configuration.GetSection(MqttOptions.Section));
@@ -32,7 +65,8 @@ builder.Services.AddSingleton<MqttTelemetryListener>();
 builder.Services.AddSingleton<IMqttConnectionState>(sp => sp.GetRequiredService<MqttTelemetryListener>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MqttTelemetryListener>());
 
-builder.Services.AddControllers();
+builder.Services.AddControllers(o => o.ModelMetadataDetailsProviders.Add(new SystemTextJsonValidationMetadataProvider()));
+builder.Services.AddProblemDetails();
 builder.Services.AddSignalR();
 builder.Services.AddOpenApi();
 builder.Services.AddCors(o => o.AddPolicy(CorsDesarrollo, p => p
@@ -44,15 +78,21 @@ builder.Services.AddCors(o => o.AddPolicy(CorsDesarrollo, p => p
 var app = builder.Build();
 
 await MigrarAsync(app, connectionString);
+await InicializarCuentasAsync(app);
 
+app.UseExceptionHandler();
+app.UseStatusCodePages();
 if (app.Environment.IsDevelopment())
 {
     app.UseCors(CorsDesarrollo);
-    app.MapOpenApi();
+    app.MapOpenApi().AllowAnonymous();
 }
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.MapControllers();
-app.MapHub<EnergyHub>(EnergyHub.Path);
+// Temporal hasta la tarea 4 del incremento 1 (hub autenticado): el esqueleto sigue sin token (H-010).
+app.MapHub<EnergyHub>(EnergyHub.Path).AllowAnonymous();
 
 await app.RunAsync();
 
@@ -77,6 +117,38 @@ static async Task MigrarAsync(WebApplication app, string connectionString)
             ?? throw new InvalidOperationException("No se encontró la carpeta database/seed-dev; configure Database:SeedPath.");
         await migrator.ApplySeedAsync(semilla, CancellationToken.None);
     }
+}
+
+// Administrador por configuración (RF-34) y, solo en desarrollo, contraseña de la cuenta demo de la semilla.
+static async Task InicializarCuentasAsync(WebApplication app)
+{
+    var config = app.Configuration;
+    var logger = app.Services.GetRequiredService<ILogger<AccountService>>();
+    await using var scope = app.Services.CreateAsyncScope();
+    var cuentas = scope.ServiceProvider.GetRequiredService<AccountService>();
+
+    if (config["Admin:Correo"] is { Length: > 0 } correo && config["Admin:Contrasena"] is { Length: > 0 } contrasena)
+        await cuentas.AsegurarAdministradorAsync(config["Admin:Nombre"] ?? "Administración", correo, contrasena, CancellationToken.None);
+    else
+        logger.LogWarning("Sin Admin:Correo y Admin:Contrasena (ADMIN_EMAIL, ADMIN_PASSWORD): no se crea la cuenta administradora.");
+
+    if (app.Environment.IsDevelopment() && config.GetValue("Database:ApplyDevSeed", false) &&
+        config["Seed:DemoPassword"] is { Length: > 0 } demo)
+        await cuentas.EstablecerContrasenaDemoAsync("demo@local.test", demo, CancellationToken.None);
+}
+
+// Buzón de archivos del canal de recuperación (H-002): .mailbox en la raíz del repositorio durante el desarrollo.
+// Fuera de Development el buzón y la URL del enlace deben configurarse explícitamente.
+static string CarpetaBuzon(IConfiguration config, IHostEnvironment env)
+{
+    if (!env.IsDevelopment() && (string.IsNullOrWhiteSpace(config["Mail:MailboxPath"]) || string.IsNullOrWhiteSpace(config["Cuenta:PwaUrl"])))
+        throw new InvalidOperationException("Fuera de Development configure Mail:MailboxPath y Cuenta:PwaUrl (canal de recuperación, H-002).");
+    if (config["Mail:MailboxPath"] is { Length: > 0 } ruta)
+        return ruta;
+    var database = LocalEnvironment.BuscarHaciaArriba(env.ContentRootPath, "database");
+    return database is not null && env.IsDevelopment()
+        ? Path.Combine(Path.GetDirectoryName(database)!, ".mailbox")
+        : Path.Combine(env.ContentRootPath, ".mailbox");
 }
 
 /// <summary>Punto de entrada; parcial para WebApplicationFactory en las pruebas.</summary>

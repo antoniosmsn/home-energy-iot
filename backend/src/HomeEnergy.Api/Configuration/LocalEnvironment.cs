@@ -14,6 +14,10 @@ public static class LocalEnvironment
         ("MQTT_BACKEND_USER", "Mqtt:User"),
         ("MQTT_BACKEND_PASSWORD", "Mqtt:Password"),
         ("SKELETON_HOGAR_ID", "Skeleton:HogarId"),
+        ("JWT_KEY", "Jwt:Key"),
+        ("ADMIN_EMAIL", "Admin:Correo"),
+        ("ADMIN_PASSWORD", "Admin:Contrasena"),
+        ("DEMO_PASSWORD", "Seed:DemoPassword"),
     ];
 
     /// <summary>Claves que se llenan desde .env o el entorno; appsettings no debe definirlas.</summary>

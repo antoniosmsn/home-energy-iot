@@ -1,5 +1,6 @@
 using HomeEnergy.Integrations.Mqtt;
 using HomeEnergy.Modules.Audit.Repositories;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace HomeEnergy.Api.Modules.Health;
@@ -8,6 +9,7 @@ public sealed record SaludResponse(string Sql, string Mqtt, DateTime InstanteUtc
 
 /// <summary>Estado del backend y sus dependencias. 503 si SQL Server no responde.</summary>
 [ApiController]
+[AllowAnonymous]
 [Route("api/v1/health")]
 public sealed partial class HealthController(ISaludRepository salud, IMqttConnectionState mqtt, TimeProvider time, ILogger<HealthController> logger) : ControllerBase
 {
