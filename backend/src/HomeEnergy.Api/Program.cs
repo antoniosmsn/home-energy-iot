@@ -36,6 +36,8 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ISqlConnectionFactory>(new SqlConnectionFactory(connectionString));
 builder.Services.AddSingleton<ISaludRepository, SaludRepository>();
 builder.Services.AddScoped<IMedicionRepository, MedicionRepository>();
+builder.Services.AddScoped<IEstadoSensorRepository, EstadoSensorRepository>();
+builder.Services.AddScoped<MonitorSensores>();
 builder.Services.AddScoped<ITelemetryService, TelemetryService>();
 builder.Services.AddSingleton<IConsumoNotifier, SignalRConsumoNotifier>();
 builder.Services.AddScoped<IBitacoraRepository, BitacoraRepository>();
@@ -50,6 +52,7 @@ builder.Services.AddScoped<AdminService>();
 builder.Services.AddSingleton<ConexionesHub>();
 builder.Services.AddSingleton<IConexionesTiempoReal>(sp => sp.GetRequiredService<ConexionesHub>());
 builder.Services.AddHostedService<BarridoSesionesHub>();
+builder.Services.AddHostedService<HomeEnergy.Api.Workers.MonitorSensoresWorker>();
 
 // Identidad: ASP.NET Core Identity con almacenes Dapper y verificador Argon2id (RNF-06); sesiones JWT revocables.
 builder.Services.AddScoped<IIdentityRepository, IdentityRepository>();

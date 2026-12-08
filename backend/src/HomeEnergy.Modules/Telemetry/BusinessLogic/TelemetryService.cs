@@ -20,7 +20,6 @@ public sealed class TelemetryService(
 {
     public const int SchemaVersionSoportada = 1;
     public const decimal PotenciaMaximaW = 999_999.99m;
-    private const string ContextoNormal = "normal";
 
     public async Task<ResultadoMedicion> ProcesarAsync(
         string topicHogarId, string topicDispositivoId, MedicionMensaje mensaje, CancellationToken cancellationToken)
@@ -40,13 +39,29 @@ public sealed class TelemetryService(
                 return await DescartarAsync(mensaje, registro.Motivo ?? "rechazada", cancellationToken);
         }
 
-        // Las muestras de una demostración van al grupo de su sesión (tarea 6), nunca al consumo normal del hogar.
+        // SignalR es un aviso, no la fuente de verdad: si un envío falla se registra y se intenta el siguiente; la PWA
+        // repone el estado por REST al reconectar (RF-15). El consumo de una demostración se consolida por sesión (tarea 6).
         if (mensaje.SesionSimulacionId is null)
-            await notifier.ConsumoActualizadoAsync(
-                mensaje.HogarId,
-                new ConsumoActualizadoEvento(mensaje.DispositivoId, mensaje.PotenciaW, registro.ConsumoHoyKWh, mensaje.InstanteUtc, ContextoNormal),
-                cancellationToken);
+            await AvisarAsync(() => notifier.ConsumoActualizadoAsync(mensaje.HogarId,
+                new ConsumoActualizadoEvento(mensaje.DispositivoId, mensaje.PotenciaW, registro.ConsumoHoyKWh, mensaje.InstanteUtc, Contextos.Normal),
+                cancellationToken), mensaje.MensajeId);
+        if (registro.CambioAActivo)
+            await AvisarAsync(() => notifier.EstadoSensorCambiadoAsync(mensaje.HogarId, mensaje.SesionSimulacionId,
+                new EstadoSensorEvento(mensaje.DispositivoId, "activo", registro.Revision, Contextos.De(mensaje.SesionSimulacionId), recibidoUtc),
+                cancellationToken), mensaje.MensajeId);
         return new ResultadoMedicion.Aceptada(registro.MedicionId!.Value);
+    }
+
+    private async Task AvisarAsync(Func<Task> aviso, Guid mensajeId)
+    {
+        try
+        {
+            await aviso();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "No se pudo avisar a la PWA la medición {MensajeId}", mensajeId);
+        }
     }
 
     private async Task<ResultadoMedicion> DescartarAsync(MedicionMensaje mensaje, string motivo, CancellationToken ct)

@@ -14,8 +14,10 @@ public sealed class EnergyHub(ConexionesHub conexiones, IIdentityRepository iden
 {
     public const string Path = "/hubs/energy";
     public const string ConsumptionUpdated = nameof(ConsumptionUpdated);
+    public const string SensorStatusChanged = nameof(SensorStatusChanged);
 
     public static string GrupoNormal(int hogarId) => $"hogar:{hogarId}:normal";
+    public static string GrupoSesion(int hogarId, Guid sesionSimulacionId) => $"hogar:{hogarId}:sim:{sesionSimulacionId}";
 
     public override async Task OnConnectedAsync()
     {

@@ -4,7 +4,7 @@
 -- potencia de la muestra inicial), lo reparte en cada frontera de hora local (y por lo tanto en la medianoche) y
 -- actualiza los acumulados horario y diario y el estado del sensor. La hora local es la de Costa Rica, UTC−6 sin horario
 -- de verano (RNF-10). Una muestra con instante igual o anterior a la referencia se guarda sin integrarse y va a la bitácora.
--- Resultado: INSERTADA | DUPLICADA | RECHAZADA (con Motivo).
+-- Resultado: INSERTADA | DUPLICADA | RECHAZADA (con Motivo), con la revisión vigente del contexto.
 CREATE OR ALTER PROCEDURE telemetry.PRC_MEDICION_REGISTRAR
     @MensajeId          uniqueidentifier,
     @HogarId            int,
@@ -60,7 +60,7 @@ BEGIN
         BEGIN
             COMMIT TRANSACTION;
             SELECT CAST('RECHAZADA' AS varchar(10)) AS Resultado, @Motivo AS Motivo, CAST(NULL AS bigint) AS MedicionId,
-                   CAST(0 AS bit) AS Integrada, CAST(0 AS decimal(18,9)) AS ConsumoHoyKWh, CAST(0 AS bit) AS CambioAActivo;
+                   CAST(0 AS bit) AS Integrada, CAST(0 AS decimal(18,9)) AS ConsumoHoyKWh, CAST(0 AS bit) AS CambioAActivo, CAST(COALESCE(@RevVigente, 0) AS bigint) AS Revision;
             RETURN;
         END;
 
@@ -68,7 +68,7 @@ BEGIN
         BEGIN
             COMMIT TRANSACTION;
             SELECT CAST('DUPLICADA' AS varchar(10)) AS Resultado, CAST(NULL AS nvarchar(100)) AS Motivo, CAST(NULL AS bigint) AS MedicionId,
-                   CAST(0 AS bit) AS Integrada, CAST(0 AS decimal(18,9)) AS ConsumoHoyKWh, CAST(0 AS bit) AS CambioAActivo;
+                   CAST(0 AS bit) AS Integrada, CAST(0 AS decimal(18,9)) AS ConsumoHoyKWh, CAST(0 AS bit) AS CambioAActivo, CAST(COALESCE(@RevVigente, 0) AS bigint) AS Revision;
             RETURN;
         END;
 
@@ -173,7 +173,7 @@ BEGIN
         COMMIT TRANSACTION;
 
         SELECT CAST('INSERTADA' AS varchar(10)) AS Resultado, CAST(NULL AS nvarchar(100)) AS Motivo, @MedicionId AS MedicionId,
-               @Integrada AS Integrada, @ConsumoHoy AS ConsumoHoyKWh, @CambioAActivo AS CambioAActivo;
+               @Integrada AS Integrada, @ConsumoHoy AS ConsumoHoyKWh, @CambioAActivo AS CambioAActivo, @RevVigente AS Revision;
     END TRY
     BEGIN CATCH
         IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
@@ -181,7 +181,7 @@ BEGIN
         IF ERROR_NUMBER() IN (2627, 2601) AND ERROR_MESSAGE() LIKE '%UQ_Medicion_MensajeId%'
         BEGIN
             SELECT CAST('DUPLICADA' AS varchar(10)) AS Resultado, CAST(NULL AS nvarchar(100)) AS Motivo, CAST(NULL AS bigint) AS MedicionId,
-                   CAST(0 AS bit) AS Integrada, CAST(0 AS decimal(18,9)) AS ConsumoHoyKWh, CAST(0 AS bit) AS CambioAActivo;
+                   CAST(0 AS bit) AS Integrada, CAST(0 AS decimal(18,9)) AS ConsumoHoyKWh, CAST(0 AS bit) AS CambioAActivo, CAST(COALESCE(@RevVigente, 0) AS bigint) AS Revision;
             RETURN;
         END;
         THROW;

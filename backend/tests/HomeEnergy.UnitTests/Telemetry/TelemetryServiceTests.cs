@@ -15,7 +15,7 @@ public sealed class TelemetryServiceTests
 
     private readonly FakeMedicionRepository _mediciones = new();
     private readonly FakeBitacora _bitacora = new();
-    private readonly FakeConsumoNotifier _notifier = new();
+    private readonly MonitorSensoresTests.FakeNotifier _notifier = new();
     private readonly TelemetryService _service;
 
     public TelemetryServiceTests()
@@ -45,10 +45,46 @@ public sealed class TelemetryServiceTests
         var guardada = Assert.Single(_mediciones.Registradas);
         Assert.Equal(m.MensajeId, guardada.Mensaje.MensajeId);
         Assert.Equal(Ahora, guardada.RecibidoUtc);
-        var (hogarId, evento) = Assert.Single(_notifier.Eventos);
+        var (hogarId, evento) = Assert.Single(_notifier.Consumos);
         Assert.Equal(1, hogarId);
         Assert.Equal(new ConsumoActualizadoEvento(7, 482.5m, 0.25m, m.InstanteUtc, "normal"), evento);
         Assert.Empty(_bitacora.Eventos);
+    }
+
+    [Fact]
+    public async Task Muestra_que_reactiva_el_sensor_emite_SensorStatusChanged_despues_del_consumo()
+    {
+        // La muestra trae la revisión 2 pero la vigente es la 4: el evento informa la vigente.
+        _mediciones.Siguiente = new RegistroMedicion("INSERTADA", null, 5, Integrada: true, ConsumoHoyKWh: 0m, CambioAActivo: true, Revision: 4);
+
+        await Procesar(Muestra() with { Revision = 2 });
+
+        Assert.Equal((1, (Guid?)null, new EstadoSensorEvento(7, "activo", 4, "normal", Ahora)), Assert.Single(_notifier.Estados));
+        Assert.Single(_notifier.Consumos);
+    }
+
+    [Fact]
+    public async Task Muestra_de_demostracion_que_reactiva_el_sensor_avisa_al_grupo_de_su_sesion()
+    {
+        var sesion = Guid.NewGuid();
+        _mediciones.Siguiente = new RegistroMedicion("INSERTADA", null, 5, Integrada: true, ConsumoHoyKWh: 0m, CambioAActivo: true, Revision: 1);
+
+        await Procesar(Muestra() with { SesionSimulacionId = sesion });
+
+        Assert.Equal((1, (Guid?)sesion, new EstadoSensorEvento(7, "activo", 1, $"sim:{sesion}", Ahora)), Assert.Single(_notifier.Estados));
+        Assert.Empty(_notifier.Consumos);
+    }
+
+    [Fact]
+    public async Task Si_falla_el_aviso_de_consumo_igual_se_avisa_el_estado_del_sensor()
+    {
+        _mediciones.Siguiente = new RegistroMedicion("INSERTADA", null, 5, Integrada: true, ConsumoHoyKWh: 0m, CambioAActivo: true, Revision: 1);
+        _notifier.FallarConsumo = true;
+
+        var r = await Procesar(Muestra());
+
+        Assert.IsType<ResultadoMedicion.Aceptada>(r);
+        Assert.Single(_notifier.Estados);
     }
 
     [Fact]
@@ -60,7 +96,7 @@ public sealed class TelemetryServiceTests
 
         Assert.IsType<ResultadoMedicion.Aceptada>(r);
         Assert.Single(_mediciones.Registradas);
-        Assert.Empty(_notifier.Eventos);
+        Assert.Empty(_notifier.Consumos);
     }
 
     [Fact]
@@ -71,7 +107,7 @@ public sealed class TelemetryServiceTests
         var r = await Procesar(Muestra());
 
         Assert.IsType<ResultadoMedicion.Duplicada>(r);
-        Assert.Empty(_notifier.Eventos);
+        Assert.Empty(_notifier.Consumos);
     }
 
     [Fact]
@@ -83,7 +119,7 @@ public sealed class TelemetryServiceTests
 
         var d = Assert.IsType<ResultadoMedicion.Descartada>(r);
         Assert.Contains("hogar", d.Motivo);
-        Assert.Empty(_notifier.Eventos);
+        Assert.Empty(_notifier.Consumos);
         var e = Assert.Single(_bitacora.Eventos);
         Assert.Equal(("MEDICION_DESCARTADA", "mqtt"), (e.Evento, e.Origen));
         Assert.Contains("hogar", e.Detalle);
@@ -96,7 +132,7 @@ public sealed class TelemetryServiceTests
 
         Assert.IsType<ResultadoMedicion.Descartada>(r);
         Assert.Empty(_mediciones.Registradas);
-        Assert.Empty(_notifier.Eventos);
+        Assert.Empty(_notifier.Consumos);
         Assert.Equal("MEDICION_DESCARTADA", Assert.Single(_bitacora.Eventos).Evento);
     }
 
@@ -171,16 +207,5 @@ public sealed class TelemetryServiceTests
         }
 
         public Task<Pagina<EventoBitacora>> ListarAsync(int page, int pageSize, CancellationToken ct) => throw new NotSupportedException();
-    }
-
-    private sealed class FakeConsumoNotifier : IConsumoNotifier
-    {
-        public List<(int HogarId, ConsumoActualizadoEvento Evento)> Eventos { get; } = [];
-
-        public Task ConsumoActualizadoAsync(int hogarId, ConsumoActualizadoEvento evento, CancellationToken cancellationToken)
-        {
-            Eventos.Add((hogarId, evento));
-            return Task.CompletedTask;
-        }
     }
 }
