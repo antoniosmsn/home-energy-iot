@@ -16,7 +16,7 @@ aplicación. El paper es la especificación; cada desviación o vacío está en
 
 | Componente | Tecnología | Carpeta |
 |------------|------------|---------|
-| PWA | Angular 21 + Angular Material | `frontend/` |
+| PWA | Angular 21 + Tailwind CSS 4 (H-012) | `frontend/` |
 | Backend | ASP.NET Core .NET 10, monolito modular en N capas, Dapper + stored procedures, SignalR | `backend/` |
 | Base de datos | SQL Server Express 2022, migraciones numeradas | `database/` |
 | Simulador | Python 3.12, asyncio, Paho MQTT | `simulator/` |
@@ -66,6 +66,10 @@ py -3.12 -m venv .venv                     # Linux/macOS: python3.12 -m venv .ve
 cd frontend && npm ci && npm start
 ```
 
+Cuentas de desarrollo: el administrador usa `ADMIN_EMAIL`/`ADMIN_PASSWORD` del `.env` y la cuenta del hogar demo es
+`demo@local.test` con `DEMO_PASSWORD`. Los correos de recuperación se escriben en `.mailbox/` (H-002). Las cuentas
+nuevas se crean desde `/register`.
+
 `GET https://localhost:5001/api/v1/health` responde `{"sql":"ok","mqtt":"conectado",...}` cuando todo está
 arriba. En Linux o macOS, use `.venv/bin/python` en lugar de `.venv/Scripts/python`.
 
@@ -76,6 +80,6 @@ arriba. En Linux o macOS, use `.venv/bin/python` en lugar de `.venv/Scripts/pyth
 | Backend (unitarias e integración) | `dotnet test --solution backend/HomeEnergy.slnx` | Docker (Testcontainers) |
 | Simulador | `cd simulator && .venv/Scripts/python -m pytest` | — |
 | PWA | `cd frontend && npx ng test --watch=false` | — |
-| Punta a punta | `cd tests/e2e && npm ci && npx playwright install chromium && npx playwright test` | Infraestructura arriba y `.env`; arranca backend, PWA y simulador si no están corriendo |
+| Punta a punta | `cd tests/e2e && npm ci && npx playwright install chromium && npx playwright test` | Infraestructura arriba y `.env` (incluidas las cuentas); arranca backend, PWA y simulador si no están corriendo |
 
 La integración continua (`.github/workflows/ci.yml`) ejecuta las tres primeras en cada push.
