@@ -37,6 +37,7 @@ revocación, el script omite solo esa consulta (`--ssl-no-revoke`) y sigue valid
 | e | Registro, inicio de sesión y alta de una refrigeradora por la API | Hay una medición guardada en ≤ 30 s y el hub `/hubs/energy` acepta el cambio a WebSocket (101) a través de Nginx |
 | f | `down` sin `-v` y `up` | La misma cuenta inicia sesión, el equipo conserva su lectura y `MAX(AplicadoUtc)` de las migraciones no cambia |
 | g | Rutas de Nginx | `/devices/3` devuelve `index.html` (200 `text/html`); `/api/v1/no-existe` devuelve la respuesta del backend (`application/problem+json`), no la PWA; HTTP responde 301 hacia HTTPS |
+| h | Encabezado HSTS | `max-age` igual a `HSTS_MAX_AGE` del `.env` (0 en `localhost`) |
 
 Sin token, la ruta `/api/v1/no-existe` responde 401 y no 404, porque la política por defecto del backend exige una
 sesión antes de resolver la ruta. Lo que interesa comprobar es que Nginx no responde las rutas de la API con
@@ -44,8 +45,8 @@ sesión antes de resolver la ruta. Lo que interesa comprobar es que Nginx no res
 
 ## Resultado
 
-Última ejecución: 8 de diciembre de 2026, sobre el commit `6d485da` (incluye el modo sin conexión de RNF-12 y la CSP
-endurecida de la fase de calidad), en Windows 11 con Docker Engine 29.9.3 y Docker
+Última ejecución: 8 de diciembre de 2026, sobre el commit `cac28a5` (incluye el modo sin conexión de RNF-12, la CSP
+endurecida y el HSTS configurable), en Windows 11 con Docker Engine 29.9.3 y Docker
 Compose 5.7.1:
 
 ```text
@@ -58,11 +59,12 @@ Compose 5.7.1:
   ✔ solo frontend publica puertos
   ✔ ruta profunda de Angular → index.html (200 text/html)
   ✔ API inexistente → respuesta del backend, no la PWA (401 application/problem+json)
+  ✔ HSTS según el .env (max-age=0)
   ✔ HTTP solo redirige a HTTPS (301 https://localhost:8443/devices)
-ok: cuenta, equipo 1 con lectura 2026-12-08T18:01:53.093Z y WebSocket del hub
+ok: cuenta, equipo 1 con lectura 2026-12-08T18:18:57.58Z y WebSocket del hub
 5. docker compose down (sin -v) y up: los volúmenes se conservan
 4. Comprobaciones (tras reiniciar)
-  (las mismas siete comprobaciones, todas ✔)
+  (las mismas ocho comprobaciones, todas ✔)
 ok: la cuenta inicia sesión y el equipo 1 conserva su lectura
   ✔ no se reaplicaron migraciones
 
@@ -70,8 +72,8 @@ CP-24 aprobado
 ```
 
 La primera medición llegó dentro del límite de 30 s, que el script controla esperando como máximo ese tiempo.
-**Resultado: aprobado.** El caso ya había aprobado sobre `440b6c1`; se repitió sobre `6d485da` porque los cambios
-posteriores tocan la PWA y Nginx. Las dos primeras ejecuciones del día fallaron por defectos del script, no del
+**Resultado: aprobado.** El caso ya había aprobado sobre `440b6c1` y `6d485da`; se repitió sobre `cac28a5` porque los
+cambios posteriores tocan la PWA y Nginx. Las dos primeras ejecuciones del día fallaron por defectos del script, no del
 despliegue: la consulta de revocación con Schannel y el uso de `-o /dev/null` con el `curl` nativo de Windows. Ambos
 se corrigieron antes de las ejecuciones aprobadas.
 
