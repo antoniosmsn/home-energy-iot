@@ -71,6 +71,7 @@ builder.Services.AddIdentityCore<UsuarioIdentity>(o =>
     .AddRoleStore<DapperRoleStore>();
 builder.Services.Configure<CuentaOptions>(builder.Configuration.GetSection(CuentaOptions.Section));
 builder.Services.AddScoped<AccountService>();
+RechazarSecretosDeEjemplo(builder.Configuration, builder.Environment);
 var buzon = CarpetaBuzon(builder.Configuration, builder.Environment);
 builder.Services.AddSingleton<IEmailSender>(sp => new FileMailboxEmailSender(buzon, sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddAutenticacionJwt(builder.Configuration);
@@ -154,6 +155,13 @@ static async Task InicializarCuentasAsync(WebApplication app)
 
 // Buzón de archivos del canal de recuperación (H-002): .mailbox en la raíz del repositorio durante el desarrollo.
 // Fuera de Development el buzón y la URL del enlace deben configurarse explícitamente.
+// La contraseña de administrador de .env.example es pública: fuera de Development no se acepta (como la clave JWT de ejemplo).
+static void RechazarSecretosDeEjemplo(IConfiguration config, IHostEnvironment env)
+{
+    if (!env.IsDevelopment() && config["Admin:Contrasena"] == "Cambiar.Admin.2026")
+        throw new InvalidOperationException("Admin:Contrasena (ADMIN_PASSWORD) conserva el valor de .env.example; configure una contraseña propia.");
+}
+
 static string CarpetaBuzon(IConfiguration config, IHostEnvironment env)
 {
     if (!env.IsDevelopment() && (string.IsNullOrWhiteSpace(config["Mail:MailboxPath"]) || string.IsNullOrWhiteSpace(config["Cuenta:PwaUrl"])))

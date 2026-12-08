@@ -33,6 +33,11 @@ export class ConsumoRealtimeService implements OnDestroy {
   private reintento?: ReturnType<typeof setTimeout>;
   private readonly suscripcion = this.auth.salida$.subscribe(() => void this.detener());
 
+  /** El servidor rechazó o cerró la conexión: si la sesión fue revocada, la renovación lo confirma y la termina. */
+  private verificarSesion(): void {
+    if (this.auth.autenticado()) void this.auth.refrescar();
+  }
+
   async start(): Promise<void> {
     if (this.activo) return;
     this.activo = true;
@@ -72,9 +77,10 @@ export class ConsumoRealtimeService implements OnDestroy {
     try {
       await c.start();
       if (c === this.connection) this.estado.set('conectado');
-    } catch {
+    } catch (e) {
       if (c !== this.connection) return;
       this.estado.set('desconectado');
+      if ((e as { statusCode?: number }).statusCode === 401) this.verificarSesion();
       this.programarReintento();
     }
   }
@@ -94,6 +100,7 @@ export class ConsumoRealtimeService implements OnDestroy {
     connection.onclose(() => {
       if (connection !== this.connection) return;
       this.estado.set('desconectado');
+      this.verificarSesion();
       this.programarReintento();
     });
     return connection;

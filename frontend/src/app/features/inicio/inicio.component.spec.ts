@@ -92,7 +92,14 @@ describe('InicioComponent', () => {
     expect(el.textContent).not.toContain('0 W');
   });
 
-  it('una lectura de un equipo que no está en la lista se muestra igual', async () => {
+  it('no muestra ni suma lecturas de un equipo que ya no está en la lista (eliminado)', async () => {
+    rt.eventos.set([lectura(1, 100), lectura(9, 500)]);
+    const el = await render();
+    expect(el.textContent).not.toContain('Dispositivo 9');
+    expect(el.querySelector('[data-testid="potencia-total"]')?.textContent?.trim()).toBe('100 W');
+  });
+
+  it('si la lista no carga, muestra igual las lecturas que llegan', async () => {
     equipos = new Error('sin red');
     rt.eventos.set([lectura(1, 482)]);
     const el = await render();

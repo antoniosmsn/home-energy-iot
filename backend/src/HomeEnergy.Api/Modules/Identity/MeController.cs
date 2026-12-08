@@ -25,6 +25,8 @@ public sealed class MeController(AccountService cuentas) : ControllerBase
         {
             ResultadoEliminacion.Eliminada => NoContent(),
             ResultadoEliminacion.ContrasenaIncorrecta => Problem(statusCode: StatusCodes.Status400BadRequest, title: "La contraseña no es correcta."),
+            ResultadoEliminacion.Bloqueada => Problem(statusCode: StatusCodes.Status400BadRequest, title: "Cuenta bloqueada temporalmente.",
+                detail: "Hubo cinco intentos fallidos consecutivos. Intente de nuevo en 15 minutos."),
             _ => Forbid(),
         };
 }

@@ -339,6 +339,39 @@ public sealed partial class AuthApiTests(SqlServerFixture sql)
         Assert.Contains("Mail:MailboxPath", ex.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Eliminar_cuenta_bloqueada_no_verifica_la_contrasena_ni_borra()
+    {
+        await using var api = await ApiAsync();
+        var http = api.CreateHttpsClient();
+        await RegistrarAsync(http, "ana@example.com");
+        var login = await LoginOkAsync(http, "ana@example.com");
+        for (var i = 0; i < 5; i++)
+            await http.SendAsync(Con(HttpMethod.Delete, "/api/v1/me", login.AccessToken, new { contrasena = "incorrecta-larga" }), Ct);
+
+        var conLaCorrecta = await http.SendAsync(Con(HttpMethod.Delete, "/api/v1/me", login.AccessToken, new { contrasena = Contrasena }), Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, conLaCorrecta.StatusCode);
+        Assert.Contains("bloqueada", await conLaCorrecta.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, (await http.SendAsync(Con(HttpMethod.Get, "/api/v1/me", login.AccessToken), Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Fuera_de_Development_no_arranca_con_la_contrasena_de_administrador_de_ejemplo()
+    {
+        await using var api = new ApiFactory(await ApiFactory.NuevaBaseInexistenteAsync(sql), MosquittoTestBroker.FreePort(),
+            new Dictionary<string, string?>
+            {
+                ["Mail:MailboxPath"] = Path.GetTempPath(),
+                ["Cuenta:PwaUrl"] = "https://hogar.example",
+                ["Admin:Contrasena"] = "Cambiar.Admin.2026",
+            }, environment: "Production");
+
+        var ex = Assert.ThrowsAny<Exception>(() => api.CreateClient());
+
+        Assert.Contains("Admin:Contrasena", ex.ToString(), StringComparison.Ordinal);
+    }
+
     private static string TokenDelBuzon(string buzon)
     {
         var archivo = Assert.Single(Directory.GetFiles(buzon));

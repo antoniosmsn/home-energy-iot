@@ -9,9 +9,10 @@ const env: Record<string, string> = existsSync(archivo)
   ? Object.fromEntries(
       readFileSync(archivo, 'utf8')
         .split(/\r?\n/)
-        .map((l) => /^([A-Z0-9_]+)=(.*)$/.exec(l))
+        .map((l) => /^\s*([A-Z0-9_]+)\s*=(.*)$/.exec(l))
         .filter((m): m is RegExpExecArray => m !== null)
-        .map((m) => [m[1], m[2]]),
+        // Igual que LocalEnvironment.cs del backend: recorta espacios y comillas dobles alrededor del valor.
+        .map((m) => [m[1], m[2].trim().replace(/^"+|"+$/g, '')]),
     )
   : {};
 

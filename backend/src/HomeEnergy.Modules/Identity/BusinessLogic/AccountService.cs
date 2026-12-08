@@ -148,6 +148,9 @@ public sealed class AccountService(
         var u = await repo.ObtenerPorIdAsync(usuarioId, ct);
         if (u is null || u.Rol != Roles.UsuarioHogar)
             return new ResultadoEliminacion.NoPermitida();
+        // Con la cuenta bloqueada no se verifica la contraseña: si no, este endpoint permitiría probar contraseñas sin límite.
+        if (u.Bloqueado)
+            return new ResultadoEliminacion.Bloqueada();
         if (!await users.CheckPasswordAsync(u, contrasena))
         {
             await repo.RegistrarFalloAsync(u.UsuarioId, ct);

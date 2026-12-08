@@ -139,7 +139,8 @@ export class InicioComponent implements OnInit {
       detalle: [e.habitacion, e.tipo].filter(Boolean).join(' · '),
       previa: e.ultimaLecturaUtc ? formatearHoraCR(e.ultimaLecturaUtc) : null,
     }));
-    for (const id of lecturas.keys()) if (!base.some((b) => b.id === id)) base.push({ id, nombre: `Dispositivo ${id}`, detalle: 'Equipo del hogar', previa: null });
+    // Solo si la lista no cargó se muestran lecturas de equipos desconocidos; con la lista, un equipo eliminado no reaparece.
+    if (this.error()) for (const id of lecturas.keys()) if (!base.some((b) => b.id === id)) base.push({ id, nombre: `Dispositivo ${id}`, detalle: 'Equipo del hogar', previa: null });
     return base.map((b) => {
       const l = lecturas.get(b.id);
       return {

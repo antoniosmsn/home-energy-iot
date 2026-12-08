@@ -102,4 +102,33 @@ describe('AuthService', () => {
       vi.useRealTimers();
     }
   });
+
+  it('informa el motivo de la salida: cierre voluntario o sesión vencida', async () => {
+    const motivos: string[] = [];
+    auth.salida$.subscribe((m) => motivos.push(m));
+    auth.establecer({ accessToken: 't', expiresUtc: enMinutos(10), rol: 'UsuarioHogar', hogarId: 1 });
+    const p = auth.cerrarSesion();
+    http.expectOne('/api/v1/auth/logout').flush(null, { status: 204, statusText: 'No Content' });
+    await p;
+    auth.establecer({ accessToken: 't', expiresUtc: enMinutos(10), rol: 'UsuarioHogar', hogarId: 1 });
+    auth.terminar('expirada');
+
+    expect(motivos).toEqual(['cierre', 'expirada']);
+  });
+
+  it('si la cookie ya es de otra cuenta (otra pestaña entró con otra cuenta), termina la sesión en lugar de adoptarla', async () => {
+    const jwt = (sub: string) => `h.${btoa(JSON.stringify({ sub }))}.f`;
+    auth.establecer({ accessToken: jwt('1'), expiresUtc: enMinutos(10), rol: 'UsuarioHogar', hogarId: 1 });
+    const gen = auth.generacion;
+    const motivos: string[] = [];
+    auth.salida$.subscribe((m) => motivos.push(m));
+
+    const p = auth.refrescar();
+    http.expectOne('/api/v1/auth/refresh').flush({ accessToken: jwt('2'), expiresUtc: enMinutos(15), rol: 'UsuarioHogar', hogarId: 2 });
+
+    expect(await p).toBe(false);
+    expect(auth.autenticado()).toBe(false);
+    expect(auth.generacion).not.toBe(gen);
+    expect(motivos).toEqual(['expirada']);
+  });
 });

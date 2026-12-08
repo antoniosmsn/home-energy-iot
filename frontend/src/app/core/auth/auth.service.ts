@@ -12,6 +12,20 @@ export interface Sesion {
   hogarId: number | null;
 }
 
+/** `cierre`: la persona cerró sesión o eliminó su cuenta; `expirada`: venció, se revocó o cambió de cuenta. */
+export type MotivoSalida = 'cierre' | 'expirada';
+
+/** `sub` del JWT (identificador de la cuenta), o null si el token no se puede leer. */
+function usuarioDe(token: string): string | null {
+  try {
+    const carga = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const sub = (JSON.parse(atob(carga)) as { sub?: unknown }).sub;
+    return sub === undefined || sub === null ? null : String(sub);
+  } catch {
+    return null;
+  }
+}
+
 export interface RegistroDatos {
   nombre: string;
   correo: string;
@@ -36,7 +50,7 @@ export class AuthService {
   private readonly http = inject(HttpClient);
   private readonly actual = signal<Sesion | null>(null);
   private renovacion?: Promise<boolean>;
-  private readonly salida = new Subject<void>();
+  private readonly salida = new Subject<MotivoSalida>();
   private gen = 0;
 
   /** Cambia cada vez que empieza o termina una sesión; una renovación del token no la cambia. */
@@ -82,8 +96,19 @@ export class AuthService {
       try {
         const s = await firstValueFrom(this.http.post<Sesion>(`${AUTH}/refresh`, null).pipe(timeout(ESPERA_REFRESH_MS)));
         if (this.gen !== gen) return false;
-        if (this.actual()) this.actual.set(s);
-        else this.establecer(s);
+        const previa = this.actual();
+        if (!previa) {
+          this.establecer(s);
+          return true;
+        }
+        // La cookie es del navegador: si otra pestaña entró con otra cuenta, no se adopta esa sesión aquí.
+        const antes = usuarioDe(previa.accessToken);
+        const ahora = usuarioDe(s.accessToken);
+        if (antes !== null && ahora !== null && antes !== ahora) {
+          this.terminar('expirada');
+          return false;
+        }
+        this.actual.set(s);
         return true;
       } catch (e) {
         const rechazada = e instanceof HttpErrorResponse && e.status === 401;
@@ -92,7 +117,7 @@ export class AuthService {
           await new Promise((r) => setTimeout(r, REINTENTO_REFRESH_MS));
           continue;
         }
-        if (this.gen === gen) this.terminar();
+        if (this.gen === gen) this.terminar('expirada');
         return false;
       }
     }
@@ -117,7 +142,7 @@ export class AuthService {
     } catch (e) {
       if (!(e instanceof HttpErrorResponse && e.status === 401)) throw e;
     }
-    this.terminar();
+    this.terminar('cierre');
   }
 
   async solicitarRecuperacion(correo: string): Promise<string> {
@@ -131,14 +156,14 @@ export class AuthService {
 
   async eliminarCuenta(contrasena: string): Promise<void> {
     await firstValueFrom(this.http.delete('/api/v1/me', { body: { contrasena } }));
-    this.terminar();
+    this.terminar('cierre');
   }
 
-  /** Termina la sesión local sin llamar al servidor (sesión vencida o revocada). */
-  terminar(): void {
+  /** Termina la sesión local sin llamar al servidor. */
+  terminar(motivo: MotivoSalida = 'expirada'): void {
     const habia = this.actual() !== null;
     this.gen++;
     this.actual.set(null);
-    if (habia) this.salida.next();
+    if (habia) this.salida.next(motivo);
   }
 }

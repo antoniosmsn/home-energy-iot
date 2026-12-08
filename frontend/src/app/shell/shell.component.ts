@@ -1,4 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { filter } from 'rxjs';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../core/auth/auth.service';
 import { ConsumoRealtimeService } from '../core/realtime/consumo-realtime.service';
@@ -98,6 +100,16 @@ export class ShellComponent implements OnInit {
   private readonly realtime = inject(ConsumoRealtimeService);
   protected readonly destinos = computed(() => (this.auth.esAdmin() ? ADMIN : HOGAR));
   protected readonly marca = computed(() => (this.auth.esAdmin() ? 'Administración' : 'Mi hogar'));
+
+  constructor() {
+    // Una sesión que vence o se revoca (detectado por REST o por el hub) saca de las pantallas protegidas.
+    this.auth.salida$
+      .pipe(
+        filter((m) => m === 'expirada'),
+        takeUntilDestroyed(),
+      )
+      .subscribe(() => void this.router.navigate(['/login'], { queryParams: { motivo: 'sesion' } }));
+  }
 
   ngOnInit(): void {
     if (!this.auth.esAdmin()) void this.realtime.start();

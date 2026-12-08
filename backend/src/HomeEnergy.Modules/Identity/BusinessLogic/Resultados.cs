@@ -31,6 +31,7 @@ public abstract record ResultadoEliminacion
 {
     public sealed record Eliminada(IReadOnlyList<int> Dispositivos) : ResultadoEliminacion;
     public sealed record ContrasenaIncorrecta : ResultadoEliminacion;
+    public sealed record Bloqueada : ResultadoEliminacion;
     public sealed record NoPermitida : ResultadoEliminacion;
 }
 

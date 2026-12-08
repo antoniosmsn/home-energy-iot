@@ -117,4 +117,19 @@ describe('authInterceptor', () => {
     ctrl.expectNone('/api/v1/auth/refresh');
     expect(auth.sesion()?.accessToken).toBe('jwt-b');
   });
+
+  it('si el token venció y la renovación falla antes de enviar, lleva al login', async () => {
+    auth.establecer({ accessToken: 'viejo', expiresUtc: new Date(Date.now() + 5_000).toISOString(), rol: 'UsuarioHogar', hogarId: 1 });
+    const p = firstValueFrom(http.get('/api/v1/devices')).catch((e) => e);
+    await flushMicro();
+    ctrl.expectOne('/api/v1/auth/refresh').flush(null, { status: 401, statusText: 'Unauthorized' });
+    await new Promise((r) => setTimeout(r, 600));
+    ctrl.expectOne('/api/v1/auth/refresh').flush(null, { status: 401, statusText: 'Unauthorized' });
+    await flushMicro();
+    ctrl.match('/api/v1/devices').forEach((r) => r.flush(null, { status: 401, statusText: 'Unauthorized' }));
+
+    expect((await p).status).toBe(401);
+    expect(auth.autenticado()).toBe(false);
+    expect(navegaciones).toContainEqual([['/login'], { queryParams: { motivo: 'sesion' } }]);
+  });
 });

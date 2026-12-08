@@ -27,7 +27,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const expirar = (e: unknown) => {
     // Solo si la sesión vencida es la que sigue abierta (o ya no queda ninguna); otra cuenta que entró no se toca.
     if (auth.generacion === generacion || !auth.autenticado()) {
-      auth.terminar();
+      auth.terminar('expirada');
       void router.navigate(['/login'], { queryParams: { motivo: 'sesion' } });
     }
     return throwError(() => e);
@@ -36,7 +36,10 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   return from(auth.tokenVigente()).pipe(
     switchMap((token) => next(preparar(req, token))),
     catchError((e: unknown) => {
-      if (!es401(e) || req.url === '/api/v1/auth/logout' || auth.generacion !== generacion) return throwError(() => e);
+      if (!es401(e) || req.url === '/api/v1/auth/logout') return throwError(() => e);
+      // La sesión cambió mientras la solicitud estaba en curso: si entró otra cuenta, no se toca; si ya no queda
+      // ninguna (la renovación previa falló), se va al login.
+      if (auth.generacion !== generacion) return auth.autenticado() ? throwError(() => e) : expirar(e);
       return from(auth.refrescar()).pipe(
         switchMap((ok) => {
           if (!ok || auth.generacion !== generacion) return expirar(e);
