@@ -7,15 +7,22 @@ import { ConsumoRealtimeService } from '../core/realtime/consumo-realtime.servic
 import { signal } from '@angular/core';
 import { ConectividadService } from '../core/offline/conectividad.service';
 import { SimulacionActivaService } from '../core/simulacion/simulacion-activa.service';
+import { Subject } from 'rxjs';
+import { AlertaCreada, AlertasApi } from '../core/api/alertas.api';
+import { AlertasService } from '../core/alertas/alertas.service';
+import { esperar } from '../shared/pruebas';
+import { alerta } from '../features/alertas/alertas.prueba';
 import { ShellComponent } from './shell.component';
 
 const sinSimulacion = { provide: SimulacionActivaService, useValue: { vigente: signal(null), cargar: () => Promise.resolve(null) } };
+
+const sinAlertas = { provide: AlertasService, useValue: { noLeidas: signal(0), iniciar: () => undefined } };
 
 describe('ShellComponent', () => {
   it('si la sesión vence o se revoca (también por el hub), lleva al login; el cierre voluntario no', async () => {
     TestBed.configureTestingModule({
       imports: [ShellComponent],
-      providers: [provideRouter([]), provideHttpClient(), { provide: ConsumoRealtimeService, useValue: { start: () => Promise.resolve() } }, sinSimulacion],
+      providers: [provideRouter([]), provideHttpClient(), { provide: ConsumoRealtimeService, useValue: { start: () => Promise.resolve() } }, sinAlertas, sinSimulacion],
     });
     const auth = TestBed.inject(AuthService);
     const navegar = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
@@ -37,7 +44,7 @@ describe('ShellComponent', () => {
       providers: [
         provideRouter([]),
         provideHttpClient(),
-        { provide: ConsumoRealtimeService, useValue: { start: () => Promise.resolve() } },
+        { provide: ConsumoRealtimeService, useValue: { start: () => Promise.resolve() } }, sinAlertas,
         { provide: SimulacionActivaService, useValue: { vigente, cargar: () => Promise.resolve(null) } },
       ],
     });
@@ -60,7 +67,7 @@ describe('ShellComponent', () => {
       providers: [
         provideRouter([]),
         provideHttpClient(),
-        { provide: ConsumoRealtimeService, useValue: { start: () => Promise.resolve() } },
+        { provide: ConsumoRealtimeService, useValue: { start: () => Promise.resolve() } }, sinAlertas,
         { provide: ConectividadService, useValue: { enLinea: signal(false) } },
         sinSimulacion,
       ],
@@ -69,5 +76,47 @@ describe('ShellComponent', () => {
     f.detectChanges();
 
     expect(f.nativeElement.querySelector('[data-testid="sin-conexion"]')?.textContent).toContain('no puede editar ni controlar');
+  });
+
+  it('la navegación tiene cinco secciones', () => {
+    TestBed.configureTestingModule({
+      imports: [ShellComponent],
+      providers: [provideRouter([]), provideHttpClient(), { provide: ConsumoRealtimeService, useValue: { start: () => Promise.resolve() } }, sinAlertas, sinSimulacion],
+    });
+    const f = TestBed.createComponent(ShellComponent);
+    f.detectChanges();
+
+    const nav = f.nativeElement.querySelector('nav[aria-label="Principal"]') as HTMLElement;
+    const textos = [...nav.querySelectorAll('a')].map((a) => a.textContent?.replace(/\d+/g, '').trim());
+    expect(textos).toEqual(['Inicio', 'Equipos', 'Consumo', 'Alertas', 'Ajustes']);
+  });
+
+  it('la insignia cuenta las no leídas y se actualiza con AlertCreated', async () => {
+    const creadas = new Subject<AlertaCreada>();
+    TestBed.configureTestingModule({
+      imports: [ShellComponent],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        { provide: ConsumoRealtimeService, useValue: { start: () => Promise.resolve(), alertasCreadas$: creadas } },
+        { provide: AlertasApi, useValue: { listar: () => Promise.resolve([alerta(1, false), alerta(2, false), alerta(3, true)]) } },
+        sinSimulacion,
+      ],
+    });
+    TestBed.inject(AuthService).establecer({ accessToken: 't', expiresUtc: new Date(Date.now() + 600_000).toISOString(), rol: 'UsuarioHogar', hogarId: 1 });
+    const f = TestBed.createComponent(ShellComponent);
+    f.detectChanges();
+    await esperar();
+    f.detectChanges();
+    const insignia = () => f.nativeElement.querySelector('[data-testid="insignia-alertas"]')?.textContent?.trim() ?? null;
+    expect(insignia()).toBe('2');
+
+    const nueva = { alertaId: 4, dispositivoId: 7, dispositivo: 'TV', diaLocal: '2026-12-07', limiteKWh: 0.8, consumoKWh: 0.81, creadaUtc: '2026-12-07T21:00:00Z', contexto: 'normal' };
+    creadas.next(nueva);
+    creadas.next(nueva);
+    creadas.next({ ...nueva, alertaId: 5, contexto: 'sim:abc' });
+    f.detectChanges();
+
+    expect(insignia()).toBe('3');
   });
 });

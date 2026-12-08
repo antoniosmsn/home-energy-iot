@@ -1,6 +1,7 @@
 import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
 import { HubConnection, HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr';
 import { Subject } from 'rxjs';
+import { AlertaCreada } from '../api/alertas.api';
 import { ConsumoApi, ResumenActual } from '../api/consumo.api';
 import { AuthService } from '../auth/auth.service';
 import { CacheLecturaService, Lectura } from '../offline/cache-lectura.service';
@@ -32,6 +33,24 @@ export interface EstadoSimulacionCambiado {
   ultimoTickConfirmado: number | null;
   instanteRealUtc: string;
 }
+
+/** Evento `CommandStatusChanged` (ComandoEvento). */
+export interface ComandoCambiado {
+  comandoId: string;
+  dispositivoId: number;
+  accion: string;
+  origen: string;
+  estado: string;
+  estadoConfirmado: boolean | null;
+  bloqueadoPorLimite: boolean;
+  contexto: string;
+}
+
+/**
+ * Avance de un comando: un aviso reordenado no lo retrocede. `sin_respuesta` y `sustituido` todavía pueden pasar a
+ * `confirmado` o `rechazado` con un acuse tardío; esos dos son definitivos.
+ */
+const AVANCE: Record<string, number> = { pendiente: 0, sin_respuesta: 1, sustituido: 1, confirmado: 2, rechazado: 2 };
 
 export type EstadoConexion = 'conectando' | 'conectado' | 'desconectado';
 
@@ -70,6 +89,18 @@ export class ConsumoRealtimeService implements OnDestroy {
   private readonly sensor = new Subject<EstadoSensorCambiado>();
   /** Cada estado de sensor del contexto normal que se aplicó (los descartados por viejos no se avisan). */
   readonly cambiosSensor$ = this.sensor.asObservable();
+  private readonly porComando = signal<ReadonlyMap<string, ComandoCambiado>>(new Map());
+  /** Último estado conocido de cada comando avisado por el hub (todos los contextos). */
+  readonly comandos = this.porComando.asReadonly();
+  private readonly comando = new Subject<ComandoCambiado>();
+  /** Cada cambio de comando aplicado (los que retrocederían su estado no se avisan). */
+  readonly comandos$ = this.comando.asObservable();
+  private readonly alerta = new Subject<AlertaCreada>();
+  /** Alertas nuevas de cualquier contexto del hogar (RF-19, RNF-07). */
+  readonly alertasCreadas$ = this.alerta.asObservable();
+  private readonly sincronizado = new Subject<void>();
+  /** Cada vez que la conexión se pone al día con el servidor: los avisos perdidos mientras tanto se recuperan por REST. */
+  readonly sincronizado$ = this.sincronizado.asObservable();
 
   private connection?: HubConnection;
   private activo = false;
@@ -116,6 +147,7 @@ export class ConsumoRealtimeService implements OnDestroy {
     this.porDispositivo.set(new Map());
     this.porDispositivoSim.set(new Map());
     this.sensores.set(new Map());
+    this.porComando.set(new Map());
     this.resumen.set(null);
     this.ultimoEvento.set(null);
     this.estado.set('conectando');
@@ -154,6 +186,7 @@ export class ConsumoRealtimeService implements OnDestroy {
     const eventos = this.pendientes ?? [];
     this.pendientes = null;
     for (const ev of eventos) this.aplicar(ev);
+    this.sincronizado.next();
   }
 
   /** Entrada del hub para `ConsumptionUpdated`; durante una sincronización queda en espera. */
@@ -164,6 +197,19 @@ export class ConsumoRealtimeService implements OnDestroy {
   /** Entrada del hub para `SensorStatusChanged`. */
   recibirEstadoSensor(e: EstadoSensorCambiado): void {
     this.encolarOAplicar({ tipo: 'sensor', e });
+  }
+
+  /** Entrada del hub para `CommandStatusChanged`. */
+  recibirComando(e: ComandoCambiado): void {
+    const vigente = this.porComando().get(e.comandoId);
+    if (vigente && (AVANCE[e.estado] ?? 0) < (AVANCE[vigente.estado] ?? 0)) return;
+    this.porComando.update((m) => new Map(m).set(e.comandoId, e));
+    this.comando.next(e);
+  }
+
+  /** Entrada del hub para `AlertCreated`. */
+  recibirAlerta(e: AlertaCreada): void {
+    this.alerta.next(e);
   }
 
   /** Registra una lectura; una más antigua que la vigente del mismo dispositivo se ignora. */
@@ -259,6 +305,8 @@ export class ConsumoRealtimeService implements OnDestroy {
     const propia = () => connection === this.connection;
     connection.on('ConsumptionUpdated', (e: ConsumoActualizado) => propia() && this.recibirConsumo(e));
     connection.on('SensorStatusChanged', (e: EstadoSensorCambiado) => propia() && this.recibirEstadoSensor(e));
+    connection.on('CommandStatusChanged', (e: ComandoCambiado) => propia() && this.recibirComando(e));
+    connection.on('AlertCreated', (e: AlertaCreada) => propia() && this.recibirAlerta(e));
     connection.on('SimulationStatusChanged', (e: EstadoSimulacionCambiado) => propia() && this.simulacion.next(e));
     connection.onreconnecting(() => propia() && this.estado.set('conectando'));
     connection.onreconnected(() => {

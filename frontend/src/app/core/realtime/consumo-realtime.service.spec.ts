@@ -166,3 +166,47 @@ describe('ConsumoRealtimeService al reconectar (RF-15, RF-27)', () => {
     expect(avisos).toEqual(['desconectado']);
   });
 });
+
+describe('ConsumoRealtimeService comandos y alertas (RF-19, RF-24)', () => {
+  const comando = { comandoId: 'c1', dispositivoId: 7, accion: 'apagar', origen: 'manual', estado: 'confirmado', estadoConfirmado: false, bloqueadoPorLimite: false, contexto: 'normal' };
+
+  it('un pendiente que llega después de un estado terminal no lo retrocede', () => {
+    const s = TestBed.inject(ConsumoRealtimeService);
+    const vistos: string[] = [];
+    s.comandos$.subscribe((e) => vistos.push(e.estado));
+
+    s.recibirComando(comando);
+    s.recibirComando({ ...comando, estado: 'pendiente', estadoConfirmado: null });
+
+    expect(s.comandos().get('c1')?.estado).toBe('confirmado');
+    expect(vistos).toEqual(['confirmado']);
+  });
+
+  it('un estado terminal reemplaza al pendiente', () => {
+    const s = TestBed.inject(ConsumoRealtimeService);
+
+    s.recibirComando({ ...comando, estado: 'pendiente', estadoConfirmado: null });
+    s.recibirComando({ ...comando, estado: 'sin_respuesta', estadoConfirmado: null });
+
+    expect(s.comandos().get('c1')?.estado).toBe('sin_respuesta');
+  });
+
+  it('un sin_respuesta atrasado no reemplaza un confirmado por acuse tardío', () => {
+    const s = TestBed.inject(ConsumoRealtimeService);
+
+    s.recibirComando(comando);
+    s.recibirComando({ ...comando, estado: 'sin_respuesta', estadoConfirmado: null });
+
+    expect(s.comandos().get('c1')?.estado).toBe('confirmado');
+  });
+
+  it('avisa cada alerta creada', () => {
+    const s = TestBed.inject(ConsumoRealtimeService);
+    const ids: number[] = [];
+    s.alertasCreadas$.subscribe((a) => ids.push(a.alertaId));
+
+    s.recibirAlerta({ alertaId: 9, dispositivoId: 7, dispositivo: 'TV', diaLocal: '2026-12-07', limiteKWh: 0.8, consumoKWh: 0.81, creadaUtc: '2026-12-07T18:00:00Z', contexto: 'normal' });
+
+    expect(ids).toEqual([9]);
+  });
+});

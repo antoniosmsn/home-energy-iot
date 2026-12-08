@@ -9,7 +9,20 @@ import { ConectividadService } from '../../core/offline/conectividad.service';
 import { ConsumoActualizado, ConsumoRealtimeService, EstadoConexion } from '../../core/realtime/consumo-realtime.service';
 import { esperar } from '../../shared/pruebas';
 import { RELOJ } from '../../shared/reloj';
+import { CostoConsumo, Recomendacion, TarifaApi } from '../../core/api/tarifa.api';
 import { InicioComponent } from './inicio.component';
+
+const costo = (periodo: 'day' | 'month', costoCRC: number | null): CostoConsumo => ({
+  periodo,
+  desdeUtc: '2026-12-07T06:00:00Z',
+  hastaUtc: '2026-12-08T06:00:00Z',
+  energiaKWh: 2.5,
+  precioKWh: costoCRC === null ? null : 110.5,
+  costoCRC,
+  proveedor: costoCRC === null ? null : 'CNFL',
+  fuente: costoCRC === null ? null : 'Pliego ARESEP',
+  fechaTarifa: costoCRC === null ? null : '2026-10-01',
+});
 
 const AHORA = Date.parse('2026-12-07T18:00:10Z');
 
@@ -50,6 +63,7 @@ const copia = (dispositivos: ConsumoDispositivoActual[], guardada = false) => ({
 describe('InicioComponent (RF-12, RF-15, RF-26)', () => {
   let rt: FakeRealtime;
   let enLinea: ReturnType<typeof signal<boolean>>;
+  let tarifa: { costo: (p: 'day' | 'month') => Promise<CostoConsumo>; recomendaciones: () => Promise<Recomendacion[]> };
 
   async function render(): Promise<HTMLElement> {
     const f = TestBed.createComponent(InicioComponent);
@@ -67,6 +81,7 @@ describe('InicioComponent (RF-12, RF-15, RF-26)', () => {
     rt = new FakeRealtime();
     enLinea = signal(true);
     rt.resumen.set(copia([equipo(1, 'Refri cocina'), equipo(2, 'Televisor')]));
+    tarifa = { costo: () => Promise.reject(new Error('sin red')), recomendaciones: () => Promise.resolve([]) };
     TestBed.configureTestingModule({
       imports: [InicioComponent],
       providers: [
@@ -76,6 +91,7 @@ describe('InicioComponent (RF-12, RF-15, RF-26)', () => {
         { provide: ConsumoApi, useValue: { historial: () => Promise.reject(new Error('sin datos')) } },
         { provide: RELOJ, useValue: () => AHORA },
         { provide: ConectividadService, useValue: { enLinea } },
+        { provide: TarifaApi, useValue: { costo: (p: 'day' | 'month') => tarifa.costo(p), recomendaciones: () => tarifa.recomendaciones() } },
       ],
     });
   });
@@ -160,5 +176,41 @@ describe('InicioComponent (RF-12, RF-15, RF-26)', () => {
 
     expect(t(el, 'copia-guardada')).toContain('Información guardada · última actualización 7/12/2026 11:55:00');
     expect(t(el, 'energia-hoy')).toBe('1 kWh');
+  });
+
+  it('inicio muestra el costo aproximado en CRC o invita a configurar la tarifa', async () => {
+    tarifa.costo = (p) => Promise.resolve(costo(p, p === 'day' ? 276.25 : 950));
+    let el = await render();
+    expect(t(el, 'costo-hoy')).toContain('₡276,25');
+    expect(t(el, 'costo-mes')).toContain('₡950');
+    expect(t(el, 'costo')).toContain('aproximado');
+    expect(t(el, 'costo')).toContain('CNFL');
+
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      imports: [InicioComponent],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        { provide: ConsumoRealtimeService, useValue: rt },
+        { provide: ConsumoApi, useValue: { historial: () => Promise.reject(new Error('sin datos')) } },
+        { provide: RELOJ, useValue: () => AHORA },
+        { provide: ConectividadService, useValue: { enLinea } },
+        { provide: TarifaApi, useValue: { costo: (p: 'day' | 'month') => Promise.resolve(costo(p, null)), recomendaciones: () => Promise.resolve([]) } },
+      ],
+    });
+    el = await render();
+    expect(t(el, 'costo')).toContain('Configure su tarifa');
+    expect(el.querySelector('[data-testid="costo"] a[href="/settings"]')).not.toBeNull();
+  });
+
+  it('inicio muestra las recomendaciones con su condición', async () => {
+    tarifa.recomendaciones = () =>
+      Promise.resolve([{ regla: 'R1', dispositivoId: 2, dispositivo: 'Televisor', mensaje: 'Televisor lleva 0,66 kWh de 0,82 kWh.', condicion: 'Consumo de hoy ≥ 80 % del límite.' }]);
+    const el = await render();
+
+    const r = el.querySelector('[data-testid="recomendacion"]')?.textContent?.replace(/\s+/g, ' ') ?? '';
+    expect(r).toContain('Televisor lleva 0,66 kWh de 0,82 kWh.');
+    expect(r).toContain('Consumo de hoy ≥ 80 % del límite.');
   });
 });

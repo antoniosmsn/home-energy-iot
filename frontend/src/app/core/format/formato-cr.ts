@@ -58,6 +58,11 @@ export function formatearEnergiaKWh(kwh: number): string {
   return `${(kwh !== 0 && Math.abs(kwh) < 0.01 ? energiaPequena : energia).format(kwh)} kWh`;
 }
 
+/** Colones con hasta 2 decimales: `₡276,25`. */
+export function formatearColones(crc: number): string {
+  return `₡${numero.format(crc)}`;
+}
+
 /** Porcentaje con hasta 1 decimal: `62,5 %`. */
 export function formatearPorcentaje(p: number): string {
   return `${porcentaje.format(p)} %`;

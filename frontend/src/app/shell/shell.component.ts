@@ -4,6 +4,7 @@ import { filter } from 'rxjs';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../core/auth/auth.service';
 import { formatearFechaHoraCR } from '../core/format/formato-cr';
+import { AlertasService } from '../core/alertas/alertas.service';
 import { ConectividadService } from '../core/offline/conectividad.service';
 import { ConsumoRealtimeService } from '../core/realtime/consumo-realtime.service';
 import { SimulacionActivaService } from '../core/simulacion/simulacion-activa.service';
@@ -15,12 +16,12 @@ interface Destino {
   icono: NombreIcono;
 }
 
-/** Secciones del hogar (XVI-H-1); Alertas se agrega en el incremento 3. */
+/** Secciones del hogar (XVI-H-1). La simulación acelerada se abre desde Ajustes o desde su banda. */
 const HOGAR: Destino[] = [
   { ruta: '/home', texto: 'Inicio', icono: 'inicio' },
-  { ruta: '/consumption', texto: 'Consumo', icono: 'consumo' },
   { ruta: '/devices', texto: 'Equipos', icono: 'equipos' },
-  { ruta: '/simulation', texto: 'Simulación', icono: 'simulacion' },
+  { ruta: '/consumption', texto: 'Consumo', icono: 'consumo' },
+  { ruta: '/alerts', texto: 'Alertas', icono: 'alerta' },
   { ruta: '/settings', texto: 'Ajustes', icono: 'ajustes' },
 ];
 
@@ -55,6 +56,10 @@ const ADMIN: Destino[] = [
                   [attr.aria-current]="rla.isActive ? 'page' : null"
                   class="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium text-slate-700 transition-colors duration-150 hover:bg-slate-100">
                   <app-icono [nombre]="d.icono" />{{ d.texto }}
+                  @if (d.ruta === '/alerts' && noLeidas()) {
+                    <span data-testid="insignia-alertas" class="ml-auto rounded-full bg-amber-600 px-2 py-0.5 text-xs font-semibold text-white tabular-nums"
+                      [attr.aria-label]="noLeidas() + ' sin leer'">{{ noLeidas() }}</span>
+                  }
                 </a>
               </li>
             }
@@ -102,8 +107,12 @@ const ADMIN: Destino[] = [
           @for (d of destinos(); track d.ruta) {
             <li>
               <a [routerLink]="d.ruta" routerLinkActive="text-acento" #rla="routerLinkActive" [attr.aria-current]="rla.isActive ? 'page' : null"
-                class="flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-medium text-slate-600">
+                class="relative flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-medium text-slate-600">
                 <app-icono [nombre]="d.icono" [tamano]="22" />{{ d.texto }}
+                @if (d.ruta === '/alerts' && noLeidas()) {
+                  <span class="absolute top-1.5 left-1/2 ml-1.5 min-w-5 rounded-full bg-amber-600 px-1.5 text-center text-[0.6875rem] leading-5 font-semibold text-white tabular-nums"
+                    [attr.aria-label]="noLeidas() + ' sin leer'">{{ noLeidas() }}</span>
+                }
               </a>
             </li>
           }
@@ -117,6 +126,9 @@ export class ShellComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly realtime = inject(ConsumoRealtimeService);
   private readonly simulaciones = inject(SimulacionActivaService);
+  private readonly alertas = inject(AlertasService);
+  /** Insignia de Alertas (RF-19): no leídas del contexto normal. */
+  protected readonly noLeidas = this.alertas.noLeidas;
   protected readonly enLinea = inject(ConectividadService).enLinea;
   /** Banda persistente mientras haya una demostración vigente (RF-35). */
   protected readonly simulacion = computed(() => (this.auth.esAdmin() ? null : this.simulaciones.vigente()));
@@ -140,6 +152,7 @@ export class ShellComponent implements OnInit {
   ngOnInit(): void {
     if (this.auth.esAdmin()) return;
     void this.realtime.start();
+    this.alertas.iniciar();
     void this.simulaciones.cargar().catch(() => null);
   }
 

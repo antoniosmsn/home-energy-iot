@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ConsumoApi, HistorialConsumo } from '../../core/api/consumo.api';
-import { fechaLocalCR, formatearEnergiaKWh, formatearFechaCR, formatearHoraCR, formatearNumero } from '../../core/format/formato-cr';
+import { CostoConsumo, Recomendacion, TarifaApi } from '../../core/api/tarifa.api';
+import { fechaLocalCR, formatearColones, formatearEnergiaKWh, formatearFechaCR, formatearHoraCR, formatearNumero } from '../../core/format/formato-cr';
 import { CacheLecturaService } from '../../core/offline/cache-lectura.service';
 import { ConectividadService } from '../../core/offline/conectividad.service';
 import { ConsumoRealtimeService } from '../../core/realtime/consumo-realtime.service';
@@ -25,8 +26,8 @@ interface Fila {
 }
 
 /**
- * Inicio del hogar (RF-12, RF-15): potencia actual, energía de hoy y sensores, el gráfico del día y los equipos
- * ordenados por consumo. Parte del resumen REST (o la copia guardada sin conexión, RF-27) y lo actualiza en tiempo real.
+ * Inicio del hogar (RF-12, RF-15): potencia actual, energía de hoy y sensores, el costo aproximado (RF-21), las
+ * recomendaciones de ahorro (RF-22), el gráfico del día y los equipos ordenados por consumo. Parte del resumen REST (o la copia guardada sin conexión, RF-27) y lo actualiza en tiempo real.
  * Un sensor desconectado nunca se muestra como 0 W.
  */
 @Component({
@@ -99,6 +100,49 @@ interface Fila {
       </section>
     </div>
 
+    @if (costoHoy(); as c) {
+      <section data-testid="costo" aria-labelledby="costo-titulo" class="panel mt-4 p-5 sm:p-6">
+        <h2 id="costo-titulo" class="text-sm font-medium text-slate-600">Costo aproximado</h2>
+        @if (c.costoCRC !== null) {
+          <dl class="mt-2 flex flex-wrap gap-x-10 gap-y-2">
+            <div>
+              <dt class="text-sm text-slate-600">Hoy</dt>
+              <dd class="text-3xl font-semibold tracking-tight tabular-nums" data-testid="costo-hoy">{{ colones(c.costoCRC) }}</dd>
+            </div>
+            @if (costoMes()?.costoCRC; as mes) {
+              <div>
+                <dt class="text-sm text-slate-600">Este mes</dt>
+                <dd class="text-3xl font-semibold tracking-tight tabular-nums" data-testid="costo-mes">{{ colones(mes) }}</dd>
+              </div>
+            }
+          </dl>
+          <p class="mt-2 text-xs text-slate-600">
+            Estimación con la tarifa de {{ c.proveedor }} ({{ colones(c.precioKWh!) }} por kWh). No incluye cargos fijos ni impuestos.
+          </p>
+        } @else {
+          <p class="mt-2 text-sm text-slate-700">Configure su tarifa para ver el costo aproximado de su consumo.</p>
+          <a routerLink="/settings" class="mt-2 inline-block text-sm font-medium text-acento underline-offset-2 hover:underline">Configurar tarifa</a>
+        }
+      </section>
+    }
+
+    @if (recomendaciones().length) {
+      <section aria-labelledby="recomendaciones-titulo" class="mt-8">
+        <h2 id="recomendaciones-titulo" class="text-lg font-semibold">Recomendaciones de ahorro</h2>
+        <ul class="mt-3 grid gap-3 sm:grid-cols-2">
+          @for (r of recomendaciones(); track r.regla + r.dispositivoId) {
+            <li data-testid="recomendacion" class="panel flex gap-3 p-4">
+              <span class="mt-0.5 shrink-0 text-energia"><app-icono nombre="rayo" [tamano]="18" /></span>
+              <div>
+                <p class="text-sm font-medium text-slate-900">{{ r.mensaje }}</p>
+                <p class="mt-1 text-xs text-slate-600">Por qué: {{ r.condicion }}</p>
+              </div>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+
     @if (dia(); as d) {
       <section aria-labelledby="dia-titulo" class="panel mt-4 p-5 sm:p-6">
         <h2 id="dia-titulo" class="text-sm font-medium text-slate-600">Consumo de hoy por hora</h2>
@@ -164,6 +208,7 @@ interface Fila {
 export class InicioComponent implements OnInit {
   private readonly realtime = inject(ConsumoRealtimeService);
   private readonly api = inject(ConsumoApi);
+  private readonly tarifas = inject(TarifaApi);
   private readonly cache = inject(CacheLecturaService);
   private readonly reloj = inject(RELOJ);
   private readonly ahora = signal(this.reloj());
@@ -226,6 +271,10 @@ export class InicioComponent implements OnInit {
   protected readonly barras = computed(() => (this.dia() ? barrasDe(this.dia()!) : []));
   protected readonly resumen = computed(() => (this.dia() ? resumenDe(this.dia()!) : ''));
   protected readonly energia = formatearEnergiaKWh;
+  protected readonly colones = formatearColones;
+  protected readonly costoHoy = signal<CostoConsumo | null>(null);
+  protected readonly costoMes = signal<CostoConsumo | null>(null);
+  protected readonly recomendaciones = signal<Recomendacion[]>([]);
 
   constructor() {
     const t = setInterval(() => this.ahora.set(this.reloj()), 1000);
@@ -235,6 +284,7 @@ export class InicioComponent implements OnInit {
   async ngOnInit(): Promise<void> {
     const inicio = this.realtime.asegurarAlDia();
     const hoy = fechaLocalCR(this.reloj());
+    void this.cargarCostoYRecomendaciones(hoy);
     try {
       this.dia.set((await this.cache.consultar(`historial:normal:day:${hoy}`, () => this.api.historial('day', hoy, null))).valor);
     } catch {
@@ -242,5 +292,14 @@ export class InicioComponent implements OnInit {
     }
     await inicio.catch(() => undefined);
     this.listo.set(true);
+  }
+
+  /** Costo y recomendaciones no tienen copia sin conexión: si no llegan, sus tarjetas no se muestran. */
+  private async cargarCostoYRecomendaciones(hoy: string): Promise<void> {
+    await Promise.all([
+      this.tarifas.costo('day', hoy).then((c) => this.costoHoy.set(c), () => undefined),
+      this.tarifas.costo('month', hoy).then((c) => this.costoMes.set(c), () => undefined),
+      this.tarifas.recomendaciones().then((r) => this.recomendaciones.set(r), () => undefined),
+    ]);
   }
 }

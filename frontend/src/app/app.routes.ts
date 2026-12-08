@@ -1,7 +1,7 @@
 import { Routes } from '@angular/router';
 import { adminGuard, hogarGuard, invitadoGuard } from './core/auth/guards';
 
-// Rutas de XVI-H-2; Alertas llega en el incremento 3.
+// Rutas de XVI-H-2.
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'home' },
   { path: 'login', title: 'Iniciar sesión', canActivate: [invitadoGuard], loadComponent: () => import('./features/auth/login.component').then((m) => m.LoginComponent) },
@@ -14,6 +14,7 @@ export const routes: Routes = [
     children: [
       { path: 'home', title: 'Mi hogar', canActivate: [hogarGuard], loadComponent: () => import('./features/inicio/inicio.component').then((m) => m.InicioComponent) },
       { path: 'consumption', title: 'Consumo', canActivate: [hogarGuard], loadComponent: () => import('./features/consumo/consumo.component').then((m) => m.ConsumoComponent) },
+      { path: 'alerts', title: 'Alertas', canActivate: [hogarGuard], loadComponent: () => import('./features/alertas/alertas.component').then((m) => m.AlertasComponent) },
       { path: 'simulation', title: 'Simulación', canActivate: [hogarGuard], loadComponent: () => import('./features/simulacion/simulacion.component').then((m) => m.SimulacionComponent) },
       { path: 'devices', title: 'Equipos', canActivate: [hogarGuard], loadComponent: () => import('./features/dispositivos/dispositivos.component').then((m) => m.DispositivosComponent) },
       { path: 'devices/new', title: 'Agregar equipo', canActivate: [hogarGuard], loadComponent: () => import('./features/dispositivos/dispositivo-form.component').then((m) => m.DispositivoFormComponent) },
