@@ -29,7 +29,7 @@ public sealed class ApiHostTests(SqlServerFixture sql)
         _ = api.CreateClient();
 
         await using var conn = new SqlConnection(cs);
-        Assert.Equal(3, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.SchemaVersion"));
+        Assert.Equal(Directory.GetFiles(RepoPaths.Migrations, "*.sql").Length, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.SchemaVersion"));
         Assert.Equal(1, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM devices.Dispositivo WHERE DispositivoId = 1"));
     }
 
