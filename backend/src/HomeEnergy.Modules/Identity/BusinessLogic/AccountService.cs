@@ -87,10 +87,13 @@ public sealed class AccountService(
         return new ResultadoLogin.Ok(new SesionIniciada(sesionId, u.UsuarioId, u.Rol, u.HogarId, refresh));
     }
 
-    /// <summary>Rota el secreto de refresco; <c>null</c> si la sesión no está vigente. No cuenta como actividad.</summary>
+    /// <summary>
+    /// Rota el secreto de refresco; <c>null</c> si la sesión no está vigente. No cuenta como actividad. El secreto nuevo
+    /// se deriva del actual: un reintento con el anterior dentro de 30 s recibe el mismo (migración 0029).
+    /// </summary>
     public async Task<SesionIniciada?> RefrescarAsync(string refreshToken, CancellationToken ct)
     {
-        var (nuevo, hash) = Secretos.Nuevo();
+        var (nuevo, hash) = Secretos.Derivar(refreshToken, options.Value.ClaveRefresco);
         var s = await repo.RefrescarSesionAsync(Secretos.Hash(refreshToken), hash, ct);
         return s is null ? null : new SesionIniciada(s.SesionId, s.UsuarioId, s.Rol, s.HogarId, nuevo);
     }

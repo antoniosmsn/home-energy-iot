@@ -215,27 +215,49 @@ public sealed class IdentityStoredProceduresTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task Refresh_rota_el_secreto_una_sola_vez_y_no_toca_la_actividad()
+    public async Task Refresh_simultaneos_con_el_mismo_secreto_rotan_una_vez_al_mismo_nuevo_y_no_tocan_la_actividad()
     {
         var cs = await MigratedDatabase.CreateAsync(sql);
         await using var c = await AbrirAsync(cs);
         var r = await RegistrarAsync(c, "ana@example.com");
         var sesion = Guid.NewGuid();
         var actual = Hash();
+        var nuevo = Hash();
         await c.ExecuteAsync("identity.PRC_SESION_CREAR", new { SesionId = sesion, UsuarioId = r.UsuarioId, HashRefresh = actual }, commandType: CommandType.StoredProcedure);
         await c.ExecuteAsync("UPDATE [identity].Sesion SET UltimaActividadUtc = DATEADD(minute, -10, SYSUTCDATETIME())");
         var antes = await c.ExecuteScalarAsync<DateTime>("SELECT UltimaActividadUtc FROM [identity].Sesion");
 
-        var intentos = await Task.WhenAll(Enumerable.Range(0, 4).Select(async _ =>
-        {
-            await using var cc = await AbrirAsync(cs);
-            return (await cc.QueryAsync<SesionRefrescada>(new CommandDefinition("identity.PRC_SESION_REFRESCAR",
-                new { HashRefreshActual = actual, HashRefreshNuevo = Hash() }, commandType: CommandType.StoredProcedure, cancellationToken: Ct))).SingleOrDefault();
-        }));
+        // El servicio deriva el secreto nuevo del actual, así que los reintentos piden siempre el mismo nuevo.
+        var intentos = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => RefrescarAsync(cs, actual, nuevo)));
 
-        var ok = Assert.Single(intentos, i => i is not null);
-        Assert.Equal(new SesionRefrescada(sesion, r.UsuarioId!.Value, "UsuarioHogar", r.HogarId), ok);
+        var esperado = new SesionRefrescada(sesion, r.UsuarioId!.Value, "UsuarioHogar", r.HogarId);
+        Assert.All(intentos, i => Assert.Equal(esperado, i));
+        Assert.Equal(nuevo, await c.ExecuteScalarAsync<byte[]>("SELECT HashRefresh FROM [identity].Sesion"));
+        Assert.Equal(actual, await c.ExecuteScalarAsync<byte[]>("SELECT HashRefreshAnterior FROM [identity].Sesion"));
         Assert.Equal(antes, await c.ExecuteScalarAsync<DateTime>("SELECT UltimaActividadUtc FROM [identity].Sesion"));
+    }
+
+    [Fact]
+    public async Task Refresh_con_el_secreto_anterior_solo_vale_30_s_y_para_el_mismo_nuevo()
+    {
+        var cs = await MigratedDatabase.CreateAsync(sql);
+        await using var c = await AbrirAsync(cs);
+        var r = await RegistrarAsync(c, "ana@example.com");
+        var (s0, s1) = (Hash(), Hash());
+        await c.ExecuteAsync("identity.PRC_SESION_CREAR", new { SesionId = Guid.NewGuid(), UsuarioId = r.UsuarioId, HashRefresh = s0 }, commandType: CommandType.StoredProcedure);
+        Assert.NotNull(await RefrescarAsync(cs, s0, s1));
+
+        Assert.Null(await RefrescarAsync(cs, s0, Hash()));
+        await c.ExecuteAsync("UPDATE [identity].Sesion SET RotadaUtc = DATEADD(second, -31, RotadaUtc)");
+        Assert.Null(await RefrescarAsync(cs, s0, s1));
+        Assert.Equal(s1, await c.ExecuteScalarAsync<byte[]>("SELECT HashRefresh FROM [identity].Sesion"));
+    }
+
+    private async Task<SesionRefrescada?> RefrescarAsync(string cs, byte[] actual, byte[] nuevo)
+    {
+        await using var cc = await AbrirAsync(cs);
+        return (await cc.QueryAsync<SesionRefrescada>(new CommandDefinition("identity.PRC_SESION_REFRESCAR",
+            new { HashRefreshActual = actual, HashRefreshNuevo = nuevo }, commandType: CommandType.StoredProcedure, cancellationToken: Ct))).SingleOrDefault();
     }
 
     [Fact]

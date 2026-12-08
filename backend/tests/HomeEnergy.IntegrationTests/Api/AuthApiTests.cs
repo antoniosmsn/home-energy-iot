@@ -133,7 +133,7 @@ public sealed partial class AuthApiTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task Login_fija_cookie_de_refresco_httponly_y_refresh_la_rota_una_sola_vez()
+    public async Task Login_fija_cookie_de_refresco_httponly_y_el_secreto_rotado_vence_pasados_30_s()
     {
         await using var api = await ApiAsync();
         var http = api.CreateHttpsClient();
@@ -143,6 +143,7 @@ public sealed partial class AuthApiTests(SqlServerFixture sql)
         var cookie = Assert.Single(login.Headers.GetValues("Set-Cookie"));
         var refresh1 = await http.PostAsync("/api/v1/auth/refresh", null, Ct);
         var nuevo = await refresh1.Content.ReadFromJsonAsync<Login>(JsonSerializerOptions.Web, Ct);
+        await VencerMargenDeRotacionAsync(api);
         var viejo = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/refresh");
         viejo.Headers.Add("Cookie", cookie.Split(';')[0]);
         var reuso = await api.CreateClient(new() { BaseAddress = new Uri("https://localhost"), HandleCookies = false }).SendAsync(viejo, Ct);
@@ -300,6 +301,46 @@ public sealed partial class AuthApiTests(SqlServerFixture sql)
         Assert.Equal(HttpStatusCode.Unauthorized, r.StatusCode);
     }
 
+    /// <summary>Simula que pasaron más de 30 s desde la última rotación de las sesiones de la base.</summary>
+    private static async Task VencerMargenDeRotacionAsync(ApiFactory api)
+    {
+        await using var c = new SqlConnection(api.ConnectionString);
+        await c.ExecuteAsync("UPDATE [identity].Sesion SET RotadaUtc = DATEADD(second, -31, RotadaUtc) WHERE RotadaUtc IS NOT NULL");
+    }
+
+    private static async Task<HttpResponseMessage> RefrescarConAsync(ApiFactory api, string cookie)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/refresh");
+        req.Headers.Add("Cookie", cookie);
+        return await api.CreateClient(new() { BaseAddress = new Uri("https://localhost"), HandleCookies = false }).SendAsync(req, Ct);
+    }
+
+    private static string CookieDe(HttpResponseMessage r) => Assert.Single(r.Headers.GetValues("Set-Cookie")).Split(';')[0];
+
+    [Fact]
+    public async Task Refresh_repetido_con_el_secreto_anterior_dentro_de_30_s_devuelve_la_misma_cookie_nueva()
+    {
+        // Una recarga a mitad de la renovación: el servidor rotó, pero el navegador no recibió la cookie nueva y repite
+        // con la anterior. Recibe la misma cookie nueva, así que dos respuestas cruzadas no dejan una cookie inválida.
+        await using var api = await ApiAsync();
+        var http = api.CreateHttpsClient();
+        await RegistrarAsync(http, "ana@example.com");
+        var c0 = CookieDe(await LoginAsync(http, "ana@example.com"));
+
+        var primera = await RefrescarConAsync(api, c0);
+        var repetida = await RefrescarConAsync(api, c0);
+
+        Assert.Equal(HttpStatusCode.OK, primera.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, repetida.StatusCode);
+        var c1 = CookieDe(primera);
+        Assert.Equal(c1, CookieDe(repetida));
+        Assert.NotEqual(c0, c1);
+        var siguiente = await RefrescarConAsync(api, c1);
+        Assert.Equal(HttpStatusCode.OK, siguiente.StatusCode);
+        // Tras otra rotación, c0 ya no es el anterior: no vuelve a servir aunque no hayan pasado 30 s.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await RefrescarConAsync(api, c0)).StatusCode);
+    }
+
     [Fact]
     public async Task Refresh_perdedor_con_un_secreto_ya_rotado_no_borra_la_cookie_vigente()
     {
@@ -308,6 +349,7 @@ public sealed partial class AuthApiTests(SqlServerFixture sql)
         await RegistrarAsync(http, "ana@example.com");
         var cookie = Assert.Single((await LoginAsync(http, "ana@example.com")).Headers.GetValues("Set-Cookie")).Split(';')[0];
         await http.PostAsync("/api/v1/auth/refresh", null, Ct);
+        await VencerMargenDeRotacionAsync(api);
         var viejo = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/refresh");
         viejo.Headers.Add("Cookie", cookie);
 

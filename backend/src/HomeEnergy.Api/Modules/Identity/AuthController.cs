@@ -51,7 +51,7 @@ public sealed class AuthController(AccountService cuentas, JwtTokenService jwt) 
             _ => NoAutorizado("Correo o contraseña incorrectos.", null),
         };
 
-    /// <summary>Renueva el JWT con la cookie de refresco; la rotación es de un solo uso y no cuenta como actividad.</summary>
+    /// <summary>Renueva el JWT con la cookie de refresco; la rotación admite repetir el secreto anterior durante 30 s (misma cookie nueva) y no cuenta como actividad.</summary>
     [HttpPost("refresh")]
     [AllowAnonymous]
     [ProducesResponseType<LoginResponse>(StatusCodes.Status200OK)]

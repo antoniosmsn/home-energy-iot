@@ -24,6 +24,9 @@ public static class AutenticacionExtensions
             throw new InvalidOperationException("Jwt:Key (JWT_KEY) conserva el valor público de .env.example; genere una clave aleatoria.");
         services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.Section));
         services.AddSingleton<JwtTokenService>();
+        // Clave propia para la rotación del refresco, derivada de Jwt:Key para no reutilizar la de firma tal cual.
+        services.PostConfigure<HomeEnergy.Modules.Identity.BusinessLogic.CuentaOptions>(c =>
+            c.ClaveRefresco = System.Security.Cryptography.HMACSHA256.HashData(System.Text.Encoding.UTF8.GetBytes(o.Key), "he:rotacion-refresco"u8.ToArray()));
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(jwt =>
         {
