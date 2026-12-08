@@ -15,13 +15,17 @@ public sealed record MedicionMensaje(
     Guid? SesionSimulacionId,
     long Revision,
     DateTime InstanteUtc,
-    double? RecibidoVirtualSec,
     decimal PotenciaW,
-    DateTime EnviadoUtc)
+    DateTime EnviadoUtc,
+    double? RecibidoVirtualSec = null)
 {
-    /// <summary>Opciones de deserialización del contrato: camelCase y fechas normalizadas a UTC.</summary>
+    /// <summary>
+    /// Opciones de deserialización del contrato: camelCase, fechas normalizadas a UTC y campos requeridos
+    /// obligatorios (solo <c>recibidoVirtualSec</c> es opcional, como en el JSON Schema).
+    /// </summary>
     public static JsonSerializerOptions JsonOptions { get; } = new(JsonSerializerDefaults.Web)
     {
+        RespectRequiredConstructorParameters = true,
         Converters = { new UtcDateTimeConverter() },
     };
 

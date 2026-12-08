@@ -7,9 +7,13 @@
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="Testcontainers.MsSql" />
     <PackageReference Include="Dapper" />
+    <PackageReference Include="Testcontainers" />
+    <PackageReference Include="MQTTnet" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\HomeEnergy.Modules\HomeEnergy.Modules.csproj" />
+    <ProjectReference Include="..\..\src\HomeEnergy.Api\HomeEnergy.Api.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

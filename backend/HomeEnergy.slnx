@@ -1,6 +1,8 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/HomeEnergy.Api/HomeEnergy.Api.csproj" />
     <Project Path="src/HomeEnergy.DataAccess/HomeEnergy.DataAccess.csproj" />
+    <Project Path="src/HomeEnergy.Integrations/HomeEnergy.Integrations.csproj" />
     <Project Path="src/HomeEnergy.Modules/HomeEnergy.Modules.csproj" />
   </Folder>
   <Folder Name="/tests/">

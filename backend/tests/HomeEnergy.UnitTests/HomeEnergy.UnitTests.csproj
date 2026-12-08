@@ -8,7 +8,7 @@
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\HomeEnergy.Modules\HomeEnergy.Modules.csproj" />
+    <ProjectReference Include="..\..\src\HomeEnergy.Integrations\HomeEnergy.Integrations.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
