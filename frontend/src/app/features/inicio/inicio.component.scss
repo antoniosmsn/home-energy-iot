@@ -1,0 +1,56 @@
+.inicio {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem;
+}
+
+.encabezado {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-bottom: 1rem;
+
+  h1 {
+    margin: 0;
+    font: var(--mat-sys-headline-small);
+  }
+}
+
+.estado {
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  font: var(--mat-sys-label-large);
+  background: var(--mat-sys-surface-container-high);
+
+  &--conectado {
+    background: var(--mat-sys-primary-container);
+    color: var(--mat-sys-on-primary-container);
+  }
+
+  &--desconectado {
+    background: var(--mat-sys-error-container);
+    color: var(--mat-sys-on-error-container);
+  }
+}
+
+.potencia,
+.sin-lecturas {
+  margin: 0.5rem 0 0.25rem;
+  font: var(--mat-sys-display-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.sin-lecturas {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.actualizado {
+  margin: 0;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.tarjeta + .tarjeta {
+  margin-top: 1rem;
+}

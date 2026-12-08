@@ -1,0 +1,33 @@
+<section class="inicio">
+  <header class="encabezado">
+    <h1>Mi hogar · Datos simulados</h1>
+    <span [class]="'estado estado--' + estado()" data-testid="estado-conexion" role="status">
+      {{ textoEstado() }}
+    </span>
+  </header>
+
+  @for (t of tarjetas(); track t.dispositivoId) {
+    <mat-card appearance="outlined" class="tarjeta">
+      <mat-card-header>
+        <mat-icon mat-card-avatar aria-hidden="true">bolt</mat-icon>
+        <mat-card-title>Potencia actual</mat-card-title>
+        <mat-card-subtitle>Dispositivo {{ t.dispositivoId }}</mat-card-subtitle>
+      </mat-card-header>
+      <mat-card-content>
+        <p class="potencia" [attr.data-testid]="'potencia-dispositivo-' + t.dispositivoId" aria-live="polite">{{ t.potencia }}</p>
+        <p class="actualizado">Última actualización: {{ t.actualizado }}</p>
+      </mat-card-content>
+    </mat-card>
+  } @empty {
+    <mat-card appearance="outlined" class="tarjeta">
+      <mat-card-header>
+        <mat-icon mat-card-avatar aria-hidden="true">bolt</mat-icon>
+        <mat-card-title>Potencia actual</mat-card-title>
+      </mat-card-header>
+      <mat-card-content>
+        <p class="sin-lecturas" data-testid="sin-lecturas">Sin lecturas</p>
+        <p class="actualizado">Esperando la primera muestra del simulador.</p>
+      </mat-card-content>
+    </mat-card>
+  }
+</section>
