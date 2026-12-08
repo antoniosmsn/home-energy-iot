@@ -45,6 +45,11 @@ Correcciones aplicadas en `infrastructure/nginx/seguridad.inc.template`:
   (`require-corp`) no se activa porque la PWA no usa funciones que lo exijan; el hallazgo, de riesgo bajo, queda
   aceptado.
 
+Después del análisis, HSTS pasó a ser configurable con `HSTS_MAX_AGE`. La imagen usa un año por defecto, pero el
+despliegue local de Compose lo deja en 0, porque en `localhost` un año obligaría al navegador a usar HTTPS también en
+el servidor de desarrollo de la PWA (`http://localhost:4200`). En un dominio real debe usarse 31536000. Con 0, ZAP
+puede informar que HSTS está desactivado, lo que es un riesgo bajo aceptado solo para `localhost`.
+
 Los informativos (directivas de caché, contenido almacenable y «aplicación web moderna») corresponden al
 comportamiento esperado: `index.html` y `ngsw.json` no se guardan en caché, mientras que los archivos con hash sí.
 

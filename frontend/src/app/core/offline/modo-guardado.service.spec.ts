@@ -166,6 +166,39 @@ describe('ModoGuardadoService (RNF-12)', () => {
     expect(navegar).toHaveBeenLastCalledWith('/login');
   });
 
+  it('con red pero sin respuesta del servidor también se ofrece la copia; si el servidor la rechaza (401), no', async () => {
+    copiaDeLaCuenta7();
+    const modo = TestBed.inject(ModoGuardadoService);
+
+    const caido = modo.restaurarSesion();
+    http.expectOne('/api/v1/auth/refresh').error(new ProgressEvent('error'));
+    await caido;
+    expect(modo.disponible()).toBe(true);
+    await modo.entrar();
+    expect(modo.activo()).toBe(true);
+    await modo.salir();
+
+    const rechazada = modo.restaurarSesion();
+    http.expectOne('/api/v1/auth/refresh').flush(null, rechazo);
+    await new Promise((r) => setTimeout(r, 600));
+    http.expectOne('/api/v1/auth/refresh').flush(null, rechazo);
+    await rechazada;
+    expect(modo.disponible()).toBe(false);
+  });
+
+  it('si la red vuelve pero el servidor no responde, el login vuelve a ofrecer la copia', async () => {
+    copiaDeLaCuenta7();
+    conectividad.enLinea.set(false);
+    const modo = TestBed.inject(ModoGuardadoService);
+    await modo.entrar();
+
+    conectividad.enLinea.set(true);
+    TestBed.tick();
+    await vi.waitFor(() => http.expectOne('/api/v1/auth/refresh').error(new ProgressEvent('error')));
+    await vi.waitFor(() => expect(modo.disponible()).toBe(true));
+    expect(modo.activo()).toBe(false);
+  });
+
   it('al abrir la PWA, una cookie rechazada (401) borra la copia; sin respuesta se conserva', async () => {
     copiaDeLaCuenta7();
     const modo = TestBed.inject(ModoGuardadoService);

@@ -56,7 +56,7 @@ const AVISOS: Record<string, string> = {
       </form>
       @if (modo.disponible()) {
         <div class="mt-6 border-t border-slate-200 pt-5">
-          <p class="text-sm text-slate-700">Sin conexión no se puede iniciar sesión. Puede ver la última información guardada en este dispositivo, sin hacer cambios.</p>
+          <p class="text-sm text-slate-700">Sin conexión con el servidor no se puede iniciar sesión. Puede ver la última información guardada en este dispositivo, sin hacer cambios.</p>
           <button type="button" data-testid="ver-guardada" class="btn-secundario mt-3 w-full" (click)="modo.entrar()">Ver información guardada (solo lectura)</button>
         </div>
       }

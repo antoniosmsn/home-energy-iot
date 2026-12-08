@@ -22,10 +22,15 @@ export class ModoGuardadoService {
   private readonly realtime = inject(ConsumoRealtimeService);
   private readonly enLinea = inject(ConectividadService).enLinea;
   private readonly estado = signal(false);
+  /** La última restauración no obtuvo respuesta: hay red en el navegador, pero el servidor no contesta. */
+  private readonly sinServidor = signal(false);
 
   readonly activo = this.estado.asReadonly();
-  /** Se ofrece solo sin red, sin sesión y con una copia guardada en el dispositivo. */
-  readonly disponible = computed(() => !this.enLinea() && !this.auth.autenticado() && this.cache.hayCopia());
+  /**
+   * Se ofrece sin sesión y con una copia guardada cuando no hay red o cuando el servidor no respondió al recuperar la
+   * sesión (`navigator.onLine` no garantiza que el servidor esté accesible).
+   */
+  readonly disponible = computed(() => (!this.enLinea() || this.sinServidor()) && !this.auth.autenticado() && this.cache.hayCopia());
 
   constructor() {
     effect(() => {
@@ -48,6 +53,7 @@ export class ModoGuardadoService {
   /** Al abrir la PWA: recupera la sesión con la cookie; si el servidor la rechaza, la copia guardada se borra. */
   async restaurarSesion(): Promise<boolean> {
     const ok = await this.auth.restaurar();
+    this.sinServidor.set(!ok && !this.auth.ultimaRenovacionRechazada);
     // Si mientras tanto alguien inició sesión, la copia ya es de esa sesión y el rechazo tardío no la toca.
     if (!ok && this.auth.ultimaRenovacionRechazada && !this.auth.autenticado()) this.cache.borrar();
     return ok;
