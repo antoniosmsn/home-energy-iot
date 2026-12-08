@@ -51,6 +51,9 @@ builder.Services.AddScoped<HomeEnergy.Modules.Automation.BusinessLogic.ComandosS
 builder.Services.AddScoped<HomeEnergy.Modules.Automation.BusinessLogic.IPublicadorComandos>(
     sp => sp.GetRequiredService<HomeEnergy.Modules.Automation.BusinessLogic.ComandosService>());
 builder.Services.AddHostedService<HomeEnergy.Api.Workers.PublicadorComandosWorker>();
+builder.Services.AddScoped<HomeEnergy.Modules.Automation.Repositories.IHorarioRepository, HomeEnergy.Modules.Automation.Repositories.HorarioRepository>();
+builder.Services.AddScoped<HomeEnergy.Modules.Automation.BusinessLogic.HorariosService>();
+builder.Services.AddHostedService<HomeEnergy.Api.Workers.HorariosWorker>();
 builder.Services.AddScoped<IAdminRepository, AdminRepository>();
 builder.Services.AddScoped<AdminService>();
 
