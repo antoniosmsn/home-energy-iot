@@ -1,6 +1,9 @@
 using System.Buffers;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
+using System.Threading.Channels;
+using HomeEnergy.Modules.Devices.BusinessLogic;
+using HomeEnergy.Modules.Devices.Models;
 using HomeEnergy.Modules.Telemetry.BusinessLogic;
 using HomeEnergy.Modules.Telemetry.Models;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,20 +17,47 @@ using MQTTnet.Protocol;
 namespace HomeEnergy.Integrations.Mqtt;
 
 /// <summary>
-/// Suscriptor de telemetría del backend (RF-09): se conecta al broker, se suscribe con QoS 1 y entrega cada
-/// mensaje válido a <see cref="ITelemetryService"/>. Si el broker no está o se cae, reintenta cada
-/// <see cref="MqttOptions.ReconnectDelay"/> (RNF-09). Un mensaje inválido se registra y se descarta.
+/// Conexión única del backend con el broker (XVI-G). Recibe telemetría (RF-09), acuses de aprovisionamiento y
+/// solicitudes de inventario (RF-32) y el estado del simulador; publica configuración e inventario con QoS 1.
+/// Si el broker no está o se cae, reintenta cada <see cref="MqttOptions.ReconnectDelay"/> y vuelve a suscribirse
+/// (RNF-09). Un mensaje inválido se registra y se descarta.
 /// </summary>
-public sealed partial class MqttTelemetryListener(
+public sealed partial class MqttBus(
     IOptions<MqttOptions> options,
     IServiceScopeFactory scopes,
-    ILogger<MqttTelemetryListener> logger) : BackgroundService, IMqttConnectionState
+    EstadoSimulador estadoSimulador,
+    ILogger<MqttBus> logger) : BackgroundService, IMqttConnectionState, ICanalSimulador
 {
     private readonly MqttOptions _options = options.Value;
 
+    // Las respuestas de inventario se publican fuera del manejador de recepción: publicar con QoS 1 dentro de él
+    // esperaría un PUBACK que el mismo ciclo de recepción tiene que procesar.
+    private readonly Channel<SyncRequestMensaje> _solicitudesSync =
+        Channel.CreateBounded<SyncRequestMensaje>(new BoundedChannelOptions(16) { FullMode = BoundedChannelFullMode.DropOldest });
+
+    private volatile IMqttClient? _client;
     private volatile bool _conectado;
 
     public bool Conectado { get => _conectado; private set => _conectado = value; }
+
+    public Task PublicarConfigAsync(DeviceConfigMensaje mensaje, CancellationToken ct) => PublicarAsync(Topics.DevicesConfig, mensaje, ct);
+
+    public Task PublicarInventarioAsync(SyncResponseMensaje mensaje, CancellationToken ct) => PublicarAsync(Topics.SyncResponse, mensaje, ct);
+
+    private async Task PublicarAsync<T>(string topic, T mensaje, CancellationToken ct)
+    {
+        var client = _client;
+        if (client is null || !Conectado || !client.IsConnected)
+            throw new InvalidOperationException($"Sin conexión con el broker MQTT: no se publicó en {topic}.");
+        var resultado = await client.PublishAsync(new MqttApplicationMessageBuilder()
+            .WithTopic(topic)
+            .WithPayload(JsonSerializer.SerializeToUtf8Bytes(mensaje, MedicionMensaje.JsonOptions))
+            .WithContentType("application/json")
+            .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce)
+            .Build(), ct);
+        if (!resultado.IsSuccess)
+            throw new InvalidOperationException($"El broker rechazó la publicación en {topic}: {resultado.ReasonCode}.");
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -40,7 +70,9 @@ public sealed partial class MqttTelemetryListener(
             Conectado = false;
             return Task.CompletedTask;
         };
+        _client = client;
         var connectOptions = CrearOpciones(ca);
+        var sync = AtenderSolicitudesSyncAsync(stoppingToken);
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -49,14 +81,13 @@ public sealed partial class MqttTelemetryListener(
                 try
                 {
                     await client.ConnectAsync(connectOptions, stoppingToken);
-                    var suscripcion = await client.SubscribeAsync(new MqttClientSubscribeOptionsBuilder()
-                        .WithTopicFilter(f => f.WithTopic(TelemetryTopic.SubscriptionFilter)
-                            .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce))
-                        .Build(), stoppingToken);
+                    var filtros = new MqttClientSubscribeOptionsBuilder();
+                    foreach (var topic in Topics.Suscripciones)
+                        filtros.WithTopicFilter(f => f.WithTopic(topic).WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce));
+                    var suscripcion = await client.SubscribeAsync(filtros.Build(), stoppingToken);
                     if (suscripcion.Items.Any(i => i.ResultCode > MqttClientSubscribeResultCode.GrantedQoS2))
-                        throw new InvalidOperationException(
-                            $"El broker rechazó la suscripción a {TelemetryTopic.SubscriptionFilter}: " +
-                            string.Join(", ", suscripcion.Items.Select(i => i.ResultCode)));
+                        throw new InvalidOperationException("El broker rechazó suscripciones: " +
+                            string.Join(", ", suscripcion.Items.Select(i => $"{i.TopicFilter.Topic}={i.ResultCode}")));
                     Conectado = true;
                     LogConectado(logger, _options.Host, _options.Port);
                 }
@@ -66,7 +97,7 @@ public sealed partial class MqttTelemetryListener(
                 }
                 catch (Exception ex)
                 {
-                    // Conectado sin una suscripción válida no recibe nada: se desconecta y el ciclo reintenta.
+                    // Conectado sin suscripciones válidas no recibe nada: se desconecta y el ciclo reintenta.
                     if (client.IsConnected)
                         await client.DisconnectAsync(new MqttClientDisconnectOptionsBuilder().Build(), CancellationToken.None);
                     Conectado = false;
@@ -85,8 +116,33 @@ public sealed partial class MqttTelemetryListener(
         }
 
         Conectado = false;
+        _solicitudesSync.Writer.TryComplete();
+        await sync;
+        _client = null;
         if (client.IsConnected)
             await client.DisconnectAsync(new MqttClientDisconnectOptionsBuilder().Build(), CancellationToken.None);
+    }
+
+    private async Task AtenderSolicitudesSyncAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await foreach (var solicitud in _solicitudesSync.Reader.ReadAllAsync(stoppingToken))
+            {
+                try
+                {
+                    await EnScopeConReintentosAsync<InventarioSensores>(Topics.SyncRequest, solicitud.MensajeId,
+                        (s, ct) => s.ResponderSyncAsync(solicitud, ct), stoppingToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    LogErrorProcesando(logger, ex, Topics.SyncRequest);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
     }
 
     private MqttClientOptions CrearOpciones(X509Certificate2? ca)
@@ -125,20 +181,30 @@ public sealed partial class MqttTelemetryListener(
         var topic = e.ApplicationMessage.Topic;
         try
         {
-            if (!TelemetryTopic.TryParse(topic, out var hogarId, out var dispositivoId))
+            var payload = e.ApplicationMessage.Payload.ToArray();
+            switch (topic)
             {
-                LogTopicInvalido(logger, topic);
-                return;
+                case Topics.DevicesAck:
+                    var acuse = Leer<DeviceAckMensaje>(payload);
+                    await EnScopeConReintentosAsync<InventarioSensores>(topic, acuse.MensajeId, (s, ct) => s.ProcesarAcuseAsync(acuse, ct), stoppingToken);
+                    break;
+                case Topics.SyncRequest:
+                    _solicitudesSync.Writer.TryWrite(Leer<SyncRequestMensaje>(payload));
+                    break;
+                case Topics.SimulatorStatus:
+                    estadoSimulador.Actualizar(Leer<SimulatorStatusMensaje>(payload));
+                    break;
+                default:
+                    if (!TelemetryTopic.TryParse(topic, out var hogarId, out var dispositivoId))
+                    {
+                        LogTopicInvalido(logger, topic);
+                        return;
+                    }
+                    var medicion = Leer<MedicionMensaje>(payload);
+                    await EnScopeConReintentosAsync<ITelemetryService>(topic, medicion.MensajeId,
+                        (s, ct) => s.ProcesarAsync(hogarId, dispositivoId, medicion, ct), stoppingToken);
+                    break;
             }
-
-            var mensaje = JsonSerializer.Deserialize<MedicionMensaje>(e.ApplicationMessage.Payload.ToArray(), MedicionMensaje.JsonOptions);
-            if (mensaje is null)
-            {
-                LogPayloadInvalido(logger, topic, "payload vacío");
-                return;
-            }
-
-            await ProcesarConReintentosAsync(topic, hogarId, dispositivoId, mensaje, stoppingToken);
         }
         catch (JsonException ex)
         {
@@ -150,24 +216,27 @@ public sealed partial class MqttTelemetryListener(
         }
     }
 
+    private static T Leer<T>(byte[] payload) =>
+        JsonSerializer.Deserialize<T>(payload, MedicionMensaje.JsonOptions) ?? throw new JsonException("payload vacío");
+
     /// <summary>
     /// MQTTnet confirma (PUBACK) cuando el manejador termina, así que un error transitorio (SQL Server caído un
-    /// momento) se reintenta aquí antes de soltar el mensaje. El reproceso es seguro: el mensajeId deduplica.
+    /// momento) se reintenta aquí antes de soltar el mensaje. El reproceso es seguro: mensajeId y operacionId deduplican.
     /// </summary>
-    private async Task ProcesarConReintentosAsync(string topic, string hogarId, string dispositivoId, MedicionMensaje mensaje, CancellationToken stoppingToken)
+    private async Task EnScopeConReintentosAsync<TServicio>(string topic, Guid mensajeId, Func<TServicio, CancellationToken, Task> accion,
+        CancellationToken stoppingToken) where TServicio : notnull
     {
         for (var intento = 0; ; intento++)
         {
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
-                var service = scope.ServiceProvider.GetRequiredService<ITelemetryService>();
-                await service.ProcesarAsync(hogarId, dispositivoId, mensaje, stoppingToken);
+                await accion(scope.ServiceProvider.GetRequiredService<TServicio>(), stoppingToken);
                 return;
             }
             catch (Exception ex) when (ex is not OperationCanceledException && intento < EsperasReintento.Length)
             {
-                LogReintentoProcesando(logger, topic, mensaje.MensajeId, intento + 1, ex.Message);
+                LogReintentoProcesando(logger, topic, mensajeId, intento + 1, ex.Message);
                 await Task.Delay(EsperasReintento[intento], stoppingToken);
             }
         }

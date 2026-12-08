@@ -62,6 +62,25 @@ public sealed class DevicesController(DevicesService devices) : ControllerBase
     public async Task<IActionResult> Update(int id, DispositivoUpdateRequest req, CancellationToken ct) =>
         Resultado(await devices.ActualizarAsync(User.HogarId(), id, req.Revision, req.Solicitud(), ct), creado: false);
 
+    /// <summary>Perfil de simulación y escenario con la revisión vigente (RF-07).</summary>
+    [HttpGet("{id:int}/profile")]
+    [ProducesResponseType<PerfilDispositivoResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetProfile(int id, CancellationToken ct) =>
+        await devices.ObtenerAsync(User.HogarId(), id, ct) is { } d ? Ok(PerfilDispositivoResponse.De(d)) : NoEncontrado();
+
+    /// <summary>Cambia perfil y escenario; el sensor queda pendiente hasta que el simulador confirme la nueva revisión (RF-32).</summary>
+    [HttpPut("{id:int}/profile")]
+    [ProducesResponseType<PerfilDispositivoResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> UpdateProfile(int id, PerfilUpdateRequest req, CancellationToken ct)
+    {
+        var r = await devices.ActualizarPerfilAsync(User.HogarId(), id, req.Revision, req.Perfil(), req.Escenario, ct);
+        return r is ResultadoDispositivo.Ok ok ? Ok(PerfilDispositivoResponse.De(ok.Dispositivo)) : Resultado(r, creado: false);
+    }
+
     /// <summary>Baja lógica: conserva mediciones y comandos anteriores (RF-06).</summary>
     [HttpDelete("{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

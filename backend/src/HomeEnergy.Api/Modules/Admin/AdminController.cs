@@ -5,6 +5,7 @@ using HomeEnergy.Modules;
 using HomeEnergy.Modules.Admin.BusinessLogic;
 using HomeEnergy.Modules.Admin.Repositories;
 using HomeEnergy.Modules.Audit.Repositories;
+using HomeEnergy.Modules.Devices.BusinessLogic;
 using HomeEnergy.Modules.Devices.Repositories;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -25,6 +26,7 @@ public sealed partial class AdminController(
     IBitacoraRepository bitacora,
     ISaludRepository salud,
     IMqttConnectionState mqtt,
+    EstadoSimulador simulador,
     ConexionesHub conexiones,
     TimeProvider time,
     ILogger<AdminController> logger) : ControllerBase
@@ -97,7 +99,7 @@ public sealed partial class AdminController(
     public async Task<IActionResult> EstadoTipo(int id, EstadoRequest req, CancellationToken ct) =>
         await admin.CambiarEstadoTipoAsync(id, req.Activo!.Value, User.UsuarioId(), ct) == ResultadoAdmin.Ok ? NoContent() : TipoNoEncontrado();
 
-    /// <summary>Disponibilidad de backend, SQL Server, broker y simulador (este último se supervisa desde el incremento 2).</summary>
+    /// <summary>Disponibilidad de backend, SQL Server, broker y simulador (según el último simulator/status de Python).</summary>
     [HttpGet("health")]
     [ProducesResponseType<SaludAdminResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Salud(CancellationToken ct)
@@ -113,7 +115,8 @@ public sealed partial class AdminController(
             LogSqlNoDisponible(logger, ex);
             estadoSql = "error";
         }
-        return Ok(new SaludAdminResponse("ok", estadoSql, mqtt.Conectado ? "conectado" : "desconectado", "desconocido",
+        var (estadoSimulador, instancias) = simulador.Describir();
+        return Ok(new SaludAdminResponse("ok", estadoSql, mqtt.Conectado ? "conectado" : "desconectado", estadoSimulador, instancias,
             conexiones.Cantidad, time.GetUtcNow().UtcDateTime));
     }
 

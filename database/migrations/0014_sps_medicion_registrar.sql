@@ -148,21 +148,24 @@ BEGIN
         VALUES (@DispositivoId, @MensajeId, @PotenciaW, @InstanteUtc, @RecibidoUtc, @SesionSimulacionId, @Revision, @EnergiaIntervalo, @Integrada);
         SET @MedicionId = SCOPE_IDENTITY();
 
-        -- Estado del sensor (RF-11): una muestra válida lo deja activo con su recepción real; la última lectura no retrocede.
-        SET @CambioAActivo = CASE WHEN @EstadoSensor = N'activo' THEN 0 ELSE 1 END;
+        -- Estado del sensor (RF-11): una muestra válida devuelve a activo un sensor desconectado; uno pendiente o con
+        -- error de aprovisionamiento solo pasa a activo con una muestra de la revisión vigente (RF-32: Python ya la aplicó).
+        -- La recepción real se registra siempre y la última lectura no retrocede.
+        SET @CambioAActivo = CASE WHEN @EstadoSensor = N'activo' THEN 0
+                                  WHEN @EstadoSensor = N'desconectado' OR @Revision = @RevVigente THEN 1 ELSE 0 END;
         IF @SesionSimulacionId IS NULL
             UPDATE devices.Dispositivo SET
                 UltimaLecturaUtc = CASE WHEN UltimaLecturaUtc IS NULL OR UltimaLecturaUtc < @InstanteUtc THEN @InstanteUtc ELSE UltimaLecturaUtc END,
                 UltimaRecepcionUtc = CASE WHEN UltimaRecepcionUtc IS NULL OR UltimaRecepcionUtc < @RecibidoUtc THEN @RecibidoUtc ELSE UltimaRecepcionUtc END,
-                EstadoDesdeUtc = CASE WHEN EstadoSensor = N'activo' THEN EstadoDesdeUtc ELSE @RecibidoUtc END,
-                EstadoSensor = N'activo'
+                EstadoDesdeUtc = CASE WHEN @CambioAActivo = 1 THEN @RecibidoUtc ELSE EstadoDesdeUtc END,
+                EstadoSensor = CASE WHEN @CambioAActivo = 1 THEN N'activo' ELSE EstadoSensor END
             WHERE DispositivoId = @DispositivoId;
         ELSE
             UPDATE simulation.DispositivoSimulacion SET
                 UltimaLecturaUtc = CASE WHEN UltimaLecturaUtc IS NULL OR UltimaLecturaUtc < @InstanteUtc THEN @InstanteUtc ELSE UltimaLecturaUtc END,
                 UltimaRecepcionUtc = CASE WHEN UltimaRecepcionUtc IS NULL OR UltimaRecepcionUtc < @RecibidoUtc THEN @RecibidoUtc ELSE UltimaRecepcionUtc END,
-                EstadoDesdeUtc = CASE WHEN EstadoSensor = N'activo' THEN EstadoDesdeUtc ELSE @RecibidoUtc END,
-                EstadoSensor = N'activo'
+                EstadoDesdeUtc = CASE WHEN @CambioAActivo = 1 THEN @RecibidoUtc ELSE EstadoDesdeUtc END,
+                EstadoSensor = CASE WHEN @CambioAActivo = 1 THEN N'activo' ELSE EstadoSensor END
             WHERE SesionSimulacionId = @SesionSimulacionId AND DispositivoId = @DispositivoId;
 
         -- Se lee antes de confirmar: con el bloqueo aún tomado, el total corresponde exactamente a esta muestra.

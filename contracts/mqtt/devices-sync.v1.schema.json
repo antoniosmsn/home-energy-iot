@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/antoniosmsn/home-energy-iot/contracts/mqtt/devices-sync.v1.schema.json",
+  "title": "Sincronización del inventario v1 (energy/v1/devices/sync/request y sync/response)",
+  "description": "Sección XVI-G-3. Python pide la instantánea autorizada al arrancar o reconectar; el backend responde con todos los dispositivos vigentes y sus revisiones.",
+  "oneOf": [{ "$ref": "#/$defs/request" }, { "$ref": "#/$defs/response" }],
+  "$defs": {
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "mensajeId", "solicitudId", "enviadoUtc"],
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "mensajeId": { "type": "string", "format": "uuid" },
+        "solicitudId": { "type": "string", "format": "uuid" },
+        "enviadoUtc": { "type": "string", "format": "date-time", "pattern": "Z$" }
+      }
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "mensajeId", "solicitudId", "inventarioRevision", "devices", "activeSimulations", "enviadoUtc"],
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "mensajeId": { "type": "string", "format": "uuid" },
+        "solicitudId": { "type": "string", "format": "uuid" },
+        "inventarioRevision": { "type": "integer", "minimum": 1, "description": "Identifica la instantánea (milisegundos UTC); crece entre respuestas" },
+        "devices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["hogarId", "dispositivoId", "revision", "config"],
+            "properties": {
+              "hogarId": { "type": "integer", "minimum": 1 },
+              "dispositivoId": { "type": "integer", "minimum": 1 },
+              "revision": { "type": "integer", "minimum": 1 },
+              "config": { "$ref": "devices-config.v1.schema.json#/$defs/config" }
+            }
+          }
+        },
+        "activeSimulations": { "type": "array", "description": "Sesiones de demostración activas con sus copias (incremento 2, tarea 6)" },
+        "enviadoUtc": { "type": "string", "format": "date-time", "pattern": "Z$" }
+      }
+    }
+  }
+}

@@ -42,6 +42,33 @@ public sealed class PerfilRequest
     public string PeriodosUso { get; init; } = "";
 }
 
+/// <summary>Perfil de simulación con la revisión del dispositivo (GET/PUT /devices/{id}/profile).</summary>
+public sealed record PerfilDispositivoResponse(decimal PotenciaBaseW, decimal VariacionPct, string PeriodosUso, string Escenario, long Revision)
+{
+    public static PerfilDispositivoResponse De(DispositivoDetalle d) => new(d.PotenciaBaseW, d.VariacionPct, d.PeriodoUso, d.Escenario, d.Revision);
+}
+
+public sealed class PerfilUpdateRequest
+{
+    [Range(typeof(decimal), "0", "999999.99", ParseLimitsInInvariantCulture = true, ConvertValueInInvariantCulture = true, ErrorMessage = "La potencia base debe estar entre 0 y 999 999,99 W.")]
+    public decimal PotenciaBaseW { get; init; }
+
+    [Range(typeof(decimal), "0", "100", ParseLimitsInInvariantCulture = true, ConvertValueInInvariantCulture = true, ErrorMessage = "La variación debe estar entre 0 y 100 %.")]
+    public decimal VariacionPct { get; init; }
+
+    [Required(ErrorMessage = "Indique al menos un período de uso.")]
+    [StringLength(100, ErrorMessage = "Los períodos de uso admiten como máximo 100 caracteres.")]
+    public string PeriodosUso { get; init; } = "";
+
+    [Required(ErrorMessage = "Indique el escenario.")]
+    public string Escenario { get; init; } = "";
+
+    [Range(1, long.MaxValue, ErrorMessage = "Indique la revisión actual del dispositivo.")]
+    public long Revision { get; init; }
+
+    public PerfilSolicitado Perfil() => new(PotenciaBaseW, VariacionPct, PeriodosUso);
+}
+
 public class DispositivoRequest
 {
     [Required(ErrorMessage = "El nombre es obligatorio.")]

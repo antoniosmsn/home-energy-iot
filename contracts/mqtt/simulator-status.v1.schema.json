@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/antoniosmsn/home-energy-iot/contracts/mqtt/simulator-status.v1.schema.json",
+  "title": "Estado del simulador v1 (energy/v1/simulator/status)",
+  "description": "Sección XVI-G-5. Python lo publica retenido cada 5 s reales; su LWT publica estado offline. El backend lo considera vigente 15 s.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "mensajeId", "instanciasActivas", "contextosActivos", "estado", "enviadoUtc"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "mensajeId": { "type": "string", "format": "uuid" },
+    "instanciasActivas": { "type": "integer", "minimum": 0 },
+    "contextosActivos": { "type": "integer", "minimum": 0 },
+    "estado": { "enum": ["online", "offline"] },
+    "enviadoUtc": { "type": "string", "format": "date-time", "pattern": "Z$" }
+  }
+}

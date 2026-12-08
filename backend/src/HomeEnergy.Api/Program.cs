@@ -53,6 +53,10 @@ builder.Services.AddSingleton<ConexionesHub>();
 builder.Services.AddSingleton<IConexionesTiempoReal>(sp => sp.GetRequiredService<ConexionesHub>());
 builder.Services.AddHostedService<BarridoSesionesHub>();
 builder.Services.AddHostedService<HomeEnergy.Api.Workers.MonitorSensoresWorker>();
+builder.Services.AddScoped<IOperacionSensorRepository, OperacionSensorRepository>();
+builder.Services.AddScoped<InventarioSensores>();
+builder.Services.AddSingleton<EstadoSimulador>();
+builder.Services.AddHostedService<HomeEnergy.Api.Workers.PublicadorOperacionesWorker>();
 
 // Identidad: ASP.NET Core Identity con almacenes Dapper y verificador Argon2id (RNF-06); sesiones JWT revocables.
 builder.Services.AddScoped<IIdentityRepository, IdentityRepository>();
@@ -80,9 +84,10 @@ builder.Services.AddAutenticacionJwt(builder.Configuration);
 
 // MQTT
 builder.Services.Configure<MqttOptions>(builder.Configuration.GetSection(MqttOptions.Section));
-builder.Services.AddSingleton<MqttTelemetryListener>();
-builder.Services.AddSingleton<IMqttConnectionState>(sp => sp.GetRequiredService<MqttTelemetryListener>());
-builder.Services.AddHostedService(sp => sp.GetRequiredService<MqttTelemetryListener>());
+builder.Services.AddSingleton<MqttBus>();
+builder.Services.AddSingleton<IMqttConnectionState>(sp => sp.GetRequiredService<MqttBus>());
+builder.Services.AddSingleton<ICanalSimulador>(sp => sp.GetRequiredService<MqttBus>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<MqttBus>());
 
 builder.Services.AddControllers(o => o.ModelMetadataDetailsProviders.Add(new SystemTextJsonValidationMetadataProvider()));
 builder.Services.AddProblemDetails();

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/antoniosmsn/home-energy-iot/contracts/mqtt/devices-ack.v1.schema.json",
+  "title": "Acuse de aprovisionamiento v1 (energy/v1/devices/ack)",
+  "description": "Sección XVI-G-3. Python confirma una operación: applied (aplicada), ignored (ya tenía una revisión igual o superior) o error.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "mensajeId", "operacionId", "dispositivoId", "revision", "resultado", "enviadoUtc"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "mensajeId": { "type": "string", "format": "uuid" },
+    "operacionId": { "type": "string", "format": "uuid" },
+    "dispositivoId": { "type": "integer", "minimum": 1 },
+    "revision": { "type": "integer", "minimum": 1 },
+    "resultado": { "enum": ["applied", "ignored", "error"] },
+    "error": { "type": "string", "maxLength": 200 },
+    "enviadoUtc": { "type": "string", "format": "date-time", "pattern": "Z$" }
+  }
+}

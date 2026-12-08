@@ -60,7 +60,8 @@ public sealed record TipoAdminResponse(int TipoId, string Nombre, decimal Potenc
         new(t.TipoId, t.Nombre, t.PotenciaBaseW, t.VariacionPct, t.PeriodosUso, t.LimiteSugeridoKWh, t.Fuente, t.Protegido, t.ProteccionFija, t.Controlable, t.Activo);
 }
 
-public sealed record SaludAdminResponse(string Backend, string Sql, string Broker, string Simulador, int ConexionesTiempoReal, DateTime InstanteUtc);
+/// <summary>Simulador: disponible | no disponible | desconocido; InstanciasSimulador solo si está disponible.</summary>
+public sealed record SaludAdminResponse(string Backend, string Sql, string Broker, string Simulador, int? InstanciasSimulador, int ConexionesTiempoReal, DateTime InstanteUtc);
 
 public sealed record UsuarioAdminResponse(int UsuarioId, string Nombre, string Correo, string Rol, bool Activo)
 {

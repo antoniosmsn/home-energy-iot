@@ -13,7 +13,7 @@ public abstract record ResultadoDispositivo
 
 /// <summary>
 /// Gestión de los dispositivos del hogar (CU-02; RF-05 a RF-07). El hogar llega siempre de la identidad autenticada.
-/// La propagación al simulador (alta, cambio y baja por MQTT) se agrega en el incremento 2.
+/// Cada alta, cambio o baja encola en la misma transacción la operación que la propaga al simulador (RF-32).
 /// </summary>
 public sealed class DevicesService(IDispositivoRepository dispositivos, ITipoDispositivoRepository tipos)
 {
@@ -57,6 +57,29 @@ public sealed class DevicesService(IDispositivoRepository dispositivos, ITipoDis
         };
     }
 
+    /// <summary>Escenarios de simulación de un dispositivo (RF-07; XVI-F-3).</summary>
+    public static readonly IReadOnlySet<string> Escenarios = new HashSet<string>(["normal", "elevado", "desconectado"]);
+
+    /// <summary>Cambio de perfil y escenario con la revisión vigente (XVI-F-3 PUT /devices/{id}/profile).</summary>
+    public async Task<ResultadoDispositivo> ActualizarPerfilAsync(int hogarId, int dispositivoId, long revision, PerfilSolicitado perfil, string escenario, CancellationToken ct)
+    {
+        var errores = new Dictionary<string, string[]>();
+        perfil = ValidarPerfil(perfil, prefijo: "", errores);
+        if (!Escenarios.Contains(escenario))
+            errores["escenario"] = ["El escenario debe ser normal, elevado o desconectado."];
+        if (errores.Count > 0)
+            return new ResultadoDispositivo.Invalido(errores);
+        var r = await dispositivos.ActualizarPerfilAsync(hogarId, dispositivoId, revision, perfil, escenario, ct);
+        return r.Resultado switch
+        {
+            "OK" => await dispositivos.ObtenerAsync(hogarId, dispositivoId, ct) is { } d
+                ? new ResultadoDispositivo.Ok(d)
+                : new ResultadoDispositivo.NoEncontrado(),
+            "CONFLICTO" => new ResultadoDispositivo.Conflicto(r.Revision!.Value),
+            _ => new ResultadoDispositivo.NoEncontrado(),
+        };
+    }
+
     /// <summary>Baja lógica (RF-06); <c>false</c> si no existe en el hogar.</summary>
     public async Task<bool> EliminarAsync(int hogarId, int dispositivoId, CancellationToken ct) =>
         (await dispositivos.EliminarAsync(hogarId, dispositivoId, ct)).Resultado == "OK";
@@ -70,21 +93,24 @@ public sealed class DevicesService(IDispositivoRepository dispositivos, ITipoDis
 
         var perfil = s.Perfil;
         if (perfil is not null)
-        {
-            // Los valores se guardan con dos decimales; no se redondean en silencio.
-            if (decimal.Round(perfil.PotenciaBaseW, 2) != perfil.PotenciaBaseW)
-                errores["perfil.potenciaBaseW"] = ["La potencia admite como máximo dos decimales."];
-            if (decimal.Round(perfil.VariacionPct, 2) != perfil.VariacionPct)
-                errores["perfil.variacionPct"] = ["La variación admite como máximo dos decimales."];
-            if (PeriodosUso.TryParse(perfil.PeriodosUso, out var periodos, out var error))
-                perfil = perfil with { PeriodosUso = periodos!.Texto };
-            else
-                errores["perfil.periodosUso"] = [error!];
-        }
+            perfil = ValidarPerfil(perfil, prefijo: "perfil.", errores);
         else if (tipo is not null && tipoActual is null && string.IsNullOrWhiteSpace(tipo.PeriodosUso))
             errores["perfil.periodosUso"] = ["Este tipo no tiene un perfil sugerido: indique la potencia y el período de uso."];
 
         return (s with { Nombre = s.Nombre.Trim(), Habitacion = s.Habitacion.Trim(), Perfil = perfil }, errores);
+    }
+
+    /// <summary>Los valores se guardan con dos decimales y no se redondean en silencio; los períodos se normalizan.</summary>
+    private static PerfilSolicitado ValidarPerfil(PerfilSolicitado perfil, string prefijo, Dictionary<string, string[]> errores)
+    {
+        if (decimal.Round(perfil.PotenciaBaseW, 2) != perfil.PotenciaBaseW)
+            errores[prefijo + "potenciaBaseW"] = ["La potencia admite como máximo dos decimales."];
+        if (decimal.Round(perfil.VariacionPct, 2) != perfil.VariacionPct)
+            errores[prefijo + "variacionPct"] = ["La variación admite como máximo dos decimales."];
+        if (PeriodosUso.TryParse(perfil.PeriodosUso, out var periodos, out var error))
+            return perfil with { PeriodosUso = periodos!.Texto };
+        errores[prefijo + "periodosUso"] = [error!];
+        return perfil;
     }
 
     private static ResultadoDispositivo.Invalido TipoInvalido() =>

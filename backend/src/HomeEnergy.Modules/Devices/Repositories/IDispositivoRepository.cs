@@ -13,6 +13,8 @@ public interface IDispositivoRepository
     Task<(string Resultado, int? DispositivoId)> InsertarAsync(int hogarId, SolicitudDispositivo s, CancellationToken ct);
     /// <summary>OK | NO_ENCONTRADO | CONFLICTO | TIPO_INVALIDO.</summary>
     Task<ResultadoEscritura> ActualizarAsync(int hogarId, int dispositivoId, long revision, SolicitudDispositivo s, CancellationToken ct);
+    /// <summary>Perfil y escenario (RF-07). OK | NO_ENCONTRADO | CONFLICTO.</summary>
+    Task<ResultadoEscritura> ActualizarPerfilAsync(int hogarId, int dispositivoId, long revision, PerfilSolicitado perfil, string escenario, CancellationToken ct);
     /// <summary>OK | NO_ENCONTRADO.</summary>
     Task<ResultadoEscritura> EliminarAsync(int hogarId, int dispositivoId, CancellationToken ct);
 }

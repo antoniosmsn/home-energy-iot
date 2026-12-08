@@ -40,6 +40,18 @@ public sealed class DispositivoRepository(ISqlConnectionFactory db) : IDispositi
             PeriodoUso = s.Perfil?.PeriodosUso,
         }, ct);
 
+    public Task<ResultadoEscritura> ActualizarPerfilAsync(int hogarId, int dispositivoId, long revision, PerfilSolicitado perfil, string escenario, CancellationToken ct) =>
+        db.SingleAsync<ResultadoEscritura>("devices.PRC_PERFIL_UPDATE", new
+        {
+            HogarId = hogarId,
+            DispositivoId = dispositivoId,
+            Revision = revision,
+            perfil.PotenciaBaseW,
+            perfil.VariacionPct,
+            PeriodoUso = perfil.PeriodosUso,
+            Escenario = escenario,
+        }, ct);
+
     public Task<ResultadoEscritura> EliminarAsync(int hogarId, int dispositivoId, CancellationToken ct) =>
         db.SingleAsync<ResultadoEscritura>("devices.PRC_DISPOSITIVO_DELETE", new { HogarId = hogarId, DispositivoId = dispositivoId }, ct);
 }
