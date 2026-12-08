@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 import { signal } from '@angular/core';
+import { AuthService } from '../../core/auth/auth.service';
 import { ConectividadService } from '../../core/offline/conectividad.service';
 import { ComparacionConsumo, ConsumoApi, HistorialConsumo } from '../../core/api/consumo.api';
 import { RELOJ } from '../../shared/reloj';
@@ -56,6 +57,8 @@ describe('ConsumoComponent (RF-13, RF-14, RF-28)', () => {
       imports: [ConsumoComponent],
       providers: [provideRouter([]), provideHttpClient(), { provide: ConsumoApi, useValue: api }, { provide: RELOJ, useValue: () => AHORA }, { provide: ConectividadService, useValue: { enLinea } }],
     });
+    // La ruta exige sesión; sin ella la caché no consulta al servidor.
+    TestBed.inject(AuthService).establecer({ accessToken: `x.${btoa('{"sub":"1"}')}.y`, expiresUtc: new Date(AHORA + 600_000).toISOString(), rol: 'UsuarioHogar', hogarId: 1 });
   });
 
   it('consulta el día local de hoy y muestra el total en kWh', async () => {

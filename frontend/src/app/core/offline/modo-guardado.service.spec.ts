@@ -152,6 +152,22 @@ describe('ModoGuardadoService (RNF-12)', () => {
     await expect(cache.consultar('otra', fn)).rejects.toThrow();
   });
 
+  it('al terminar el modo, una consulta tardía de una pantalla de la copia no sale al servidor sin token', async () => {
+    copiaDeLaCuenta7();
+    conectividad.enLinea.set(false);
+    const modo = TestBed.inject(ModoGuardadoService);
+    await modo.entrar();
+    conectividad.enLinea.set(true);
+    TestBed.tick();
+    const fn = vi.fn(() => Promise.resolve({ total: 1 }));
+
+    // Consumo aún no se destruyó y vuelve a consultar mientras se restaura la sesión.
+    await expect(cache.consultar('resumen', fn)).rejects.toThrow();
+
+    expect(fn).not.toHaveBeenCalled();
+    await vi.waitFor(() => http.expectOne('/api/v1/auth/refresh').error(new ProgressEvent('error')));
+  });
+
   it('salir del modo a mano lleva al login y deja de leer la copia', async () => {
     copiaDeLaCuenta7();
     conectividad.enLinea.set(false);

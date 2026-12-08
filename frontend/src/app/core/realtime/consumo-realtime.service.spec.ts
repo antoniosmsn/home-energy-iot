@@ -1,8 +1,14 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
+import { AuthService } from '../auth/auth.service';
 import { ConsumoRealtimeService } from './consumo-realtime.service';
 
 beforeEach(() => TestBed.configureTestingModule({ providers: [provideHttpClient()] }));
+
+/** Las pantallas que consultan exigen sesión; sin ella la caché no sale al servidor. */
+function conSesion(): void {
+  TestBed.inject(AuthService).establecer({ accessToken: `x.${btoa('{"sub":"1"}')}.y`, expiresUtc: new Date(Date.now() + 600_000).toISOString(), rol: 'UsuarioHogar', hogarId: 1 });
+}
 
 describe('ConsumoRealtimeService', () => {
   it('acumula la última lectura de cada dispositivo, ordenadas por dispositivo', () => {
@@ -56,6 +62,7 @@ describe('ConsumoRealtimeService al reconectar (RF-15, RF-27)', () => {
   async function servicio(actual: () => Promise<unknown>) {
     const { ConsumoApi } = await import('../api/consumo.api');
     TestBed.overrideProvider(ConsumoApi, { useValue: { actual } });
+    conSesion();
     return TestBed.inject(ConsumoRealtimeService);
   }
 

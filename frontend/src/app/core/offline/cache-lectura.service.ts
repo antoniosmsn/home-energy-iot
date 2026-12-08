@@ -74,8 +74,9 @@ export class CacheLecturaService implements OnDestroy {
    * le sirve (p. ej. una consulta más nueva terminó antes): se devuelve pero no sustituye la copia.
    */
   async consultar<T>(clave: string, fn: () => Promise<T>, guardarSi: () => boolean = () => true): Promise<Lectura<T>> {
-    // Información guardada sin sesión (RNF-12): no se consulta al servidor sin token; se lee solo la copia.
-    if (!this.auth.autenticado() && this.lectorSinSesion) {
+    // Sin sesión nunca se consulta al servidor: en el modo de información guardada (RNF-12) se lee la copia, y al
+    // terminarlo una consulta tardía falla aquí en vez de salir sin token y provocar un 401.
+    if (!this.auth.autenticado()) {
       const copia = this.leer<T>(clave);
       if (!copia) throw new Error('No hay información guardada para esta consulta.');
       return { ...copia, guardada: true };
