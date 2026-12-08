@@ -23,7 +23,7 @@ server {
     ssl_protocols       TLSv1.2 TLSv1.3;
 
     server_tokens off;
-    include /etc/nginx/snippets/seguridad.conf;
+    include /etc/nginx/conf.d/seguridad.inc;
 
     root /usr/share/nginx/html;
 
@@ -48,9 +48,9 @@ server {
 
     # El service worker y la página de entrada no se guardan en caché HTTP: las versiones nuevas se detectan enseguida.
     # Un add_header dentro de location reemplaza los del server, por eso se vuelven a incluir los de seguridad.
-    location = /index.html { add_header Cache-Control "no-cache" always; include /etc/nginx/snippets/seguridad.conf; }
-    location = /ngsw.json  { add_header Cache-Control "no-cache" always; include /etc/nginx/snippets/seguridad.conf; }
-    location = /ngsw-worker.js { add_header Cache-Control "no-cache" always; include /etc/nginx/snippets/seguridad.conf; }
+    location = /index.html { add_header Cache-Control "no-cache" always; include /etc/nginx/conf.d/seguridad.inc; }
+    location = /ngsw.json  { add_header Cache-Control "no-cache" always; include /etc/nginx/conf.d/seguridad.inc; }
+    location = /ngsw-worker.js { add_header Cache-Control "no-cache" always; include /etc/nginx/conf.d/seguridad.inc; }
 
     # Rutas de Angular: fallback a index.html.
     location / {

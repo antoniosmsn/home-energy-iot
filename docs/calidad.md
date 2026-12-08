@@ -34,7 +34,7 @@ riesgo medio o alto y registrar los demás.
 | Primera | 0 | 2: CSP con comodín en `connect-src` (`wss:` admitía cualquier servidor) y `style-src 'unsafe-inline'` | 1: faltan COEP, COOP y CORP | 4 |
 | Tras corregir | **0** | **0** | 1: falta COEP | 4 |
 
-Correcciones aplicadas en `infrastructure/nginx/seguridad.conf`:
+Correcciones aplicadas en `infrastructure/nginx/seguridad.inc.template`:
 
 - `connect-src 'self'`. En los navegadores actuales, `'self'` ya incluye el WebSocket del mismo origen. La
   medición con Chrome confirmó que el hub de Inicio sigue conectado por WebSocket (WSS) a través de Nginx.
