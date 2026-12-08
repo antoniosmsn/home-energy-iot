@@ -1,0 +1,134 @@
+using System.Globalization;
+using HomeEnergy.Modules.Energy.Models;
+using HomeEnergy.Modules.Energy.Repositories;
+
+namespace HomeEnergy.Modules.Energy.BusinessLogic;
+
+/// <summary>
+/// Consultas de consumo del hogar autenticado (RF-12, RF-13, RF-14, RF-28; XVI-F-4). Los períodos son días y meses
+/// locales de Costa Rica (UTC−6 fijo, RNF-10); sin sesión explícita solo se usa el contexto normal.
+/// </summary>
+public sealed class EnergyService(IConsumoRepository consumo, TimeProvider timeProvider)
+{
+    /// <summary>Una lectura es vigente si se recibió hace menos de 15 s: tres intervalos de muestreo (RF-11).</summary>
+    public const int VigenciaSegundos = 15;
+
+    private static readonly TimeSpan DesfaseLocal = TimeSpan.FromHours(-6);
+
+    public async Task<ResumenActual> ActualAsync(int hogarId, CancellationToken ct)
+    {
+        var ahora = timeProvider.GetUtcNow().UtcDateTime;
+        var dispositivos = (await consumo.ActualAsync(hogarId, ahora, VigenciaSegundos, ct))
+            .Select(d => d with { UltimaLecturaUtc = d.UltimaLecturaUtc is { } u ? DateTime.SpecifyKind(u, DateTimeKind.Utc) : null })
+            .ToList();
+        return new ResumenActual(ahora, dispositivos.Sum(d => d.PotenciaW ?? 0m), dispositivos.Any(d => d.PotenciaW is null), dispositivos);
+    }
+
+    public async Task<ResultadoConsulta<HistorialConsumo>> HistorialAsync(int hogarId, FiltroConsumo filtro, CancellationToken ct)
+    {
+        if (await ValidarAsync(hogarId, filtro, ct) is { } error)
+            return error.Como<HistorialConsumo>();
+        var p = Periodo.De(filtro, Hoy());
+        var tramos = await consumo.SerieAsync(hogarId, p.EsDia ? "hora" : "dia", p.DesdeLocal, p.HastaLocal, filtro.DeviceId,
+            filtro.SesionSimulacionId, ct);
+        var porTramo = tramos.ToDictionary(t => t.Tramo, t => t.EnergiaKWh);
+
+        var series = new List<PuntoSerie>();
+        for (var t = p.DesdeLocal; t < p.HastaLocal; t = p.EsDia ? t.AddHours(1) : t.AddDays(1))
+            series.Add(new PuntoSerie(p.EsDia
+                    ? new DateTimeOffset(t, DesfaseLocal).ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture)
+                    : t.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                porTramo.GetValueOrDefault(t)));
+
+        return new ResultadoConsulta<HistorialConsumo>.Ok(new HistorialConsumo(p.Nombre, p.DesdeUtc, p.HastaUtc,
+            series.Sum(s => s.EnergiaKWh), series, Cobertura(p, tramos, filtro.SesionSimulacionId is not null)));
+    }
+
+    public async Task<ResultadoConsulta<ComparacionConsumo>> ComparacionAsync(int hogarId, FiltroConsumo filtro, CancellationToken ct)
+    {
+        // La comparación es entre dispositivos: un deviceId no la restringe, pero debe ser del hogar.
+        if (await ValidarAsync(hogarId, filtro, ct) is { } error)
+            return error.Como<ComparacionConsumo>();
+        var p = Periodo.De(filtro, Hoy());
+        var filas = await consumo.ComparacionAsync(hogarId, DateOnly.FromDateTime(p.DesdeLocal), DateOnly.FromDateTime(p.HastaLocal),
+            filtro.SesionSimulacionId, ct);
+        var total = filas.Where(f => !f.SinLecturas).Sum(f => f.EnergiaKWh);
+        var dispositivos = filas
+            .Select(f => new ParticipacionDispositivo(f.Id, f.Nombre, f.EnergiaKWh,
+                f.SinLecturas || total == 0 ? 0m : Math.Round(f.EnergiaKWh / total * 100m, 2, MidpointRounding.AwayFromZero),
+                f.Archivado, f.SinLecturas))
+            .OrderBy(d => d.SinLecturas).ThenByDescending(d => d.EnergiaKWh).ThenBy(d => d.Nombre, StringComparer.CurrentCulture)
+            .ToList();
+        return new ResultadoConsulta<ComparacionConsumo>.Ok(new ComparacionConsumo(total, dispositivos));
+    }
+
+    /// <summary>
+    /// Fracción del tiempo transcurrido del período que quedó integrada, por dispositivo con datos. En una
+    /// demostración el tiempo es virtual, así que se toma el período completo.
+    /// </summary>
+    private decimal Cobertura(Periodo p, IReadOnlyList<TramoConsumo> tramos, bool demostracion)
+    {
+        var dispositivos = tramos.Count == 0 ? 0 : tramos.Max(t => t.Dispositivos);
+        var fin = demostracion ? p.HastaUtc : new DateTime(Math.Min(timeProvider.GetUtcNow().UtcDateTime.Ticks, p.HastaUtc.Ticks), DateTimeKind.Utc);
+        var transcurridos = (decimal)(fin - p.DesdeUtc).TotalSeconds;
+        if (dispositivos == 0 || transcurridos <= 0)
+            return 0m;
+        return Math.Round(Math.Min(1m, tramos.Sum(t => t.SegundosIntegrados) / (transcurridos * dispositivos)), 4);
+    }
+
+    private DateOnly Hoy() => DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime + DesfaseLocal);
+
+    private async Task<Falla?> ValidarAsync(int hogarId, FiltroConsumo filtro, CancellationToken ct)
+    {
+        var errores = Periodo.Validar(filtro);
+        if (errores.Count > 0)
+            return new Falla(errores, null);
+        var r = await consumo.ValidarFiltrosAsync(hogarId, filtro.DeviceId, filtro.SesionSimulacionId, ct);
+        return r switch
+        {
+            "OK" => null,
+            "SESION_NO_ENCONTRADA" => new Falla(null, "Sesión de demostración no encontrada."),
+            _ => new Falla(null, "Dispositivo no encontrado."),
+        };
+    }
+
+    private sealed record Falla(Dictionary<string, string[]>? Errores, string? NoEncontrado)
+    {
+        public ResultadoConsulta<T> Como<T>() => Errores is not null
+            ? new ResultadoConsulta<T>.Invalido(Errores)
+            : new ResultadoConsulta<T>.NoEncontrado(NoEncontrado!);
+    }
+
+    /// <summary>Día o mes local; desde y hasta en hora local (sin zona) y en UTC.</summary>
+    private sealed record Periodo(string Nombre, DateTime DesdeLocal, DateTime HastaLocal)
+    {
+        public bool EsDia => Nombre == "day";
+        public DateTime DesdeUtc => DateTime.SpecifyKind(DesdeLocal - DesfaseLocal, DateTimeKind.Utc);
+        public DateTime HastaUtc => DateTime.SpecifyKind(HastaLocal - DesfaseLocal, DateTimeKind.Utc);
+
+        public static Dictionary<string, string[]> Validar(FiltroConsumo f)
+        {
+            var errores = new Dictionary<string, string[]>();
+            if (f.Period is not ("day" or "month"))
+                errores["period"] = ["El período debe ser day o month."];
+            // El último mes representable se excluye: su fin de período no existe.
+            if (f.Date is not null && (!DateOnly.TryParseExact(f.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var fecha)
+                                       || fecha.Year < 2000 || fecha >= new DateOnly(9999, 12, 1)))
+                errores["date"] = ["La fecha debe tener el formato AAAA-MM-DD y estar entre el año 2000 y noviembre de 9999."];
+            return errores;
+        }
+
+        /// <summary>Sin fecha se usa el día local actual.</summary>
+        public static Periodo De(FiltroConsumo f, DateOnly hoy)
+        {
+            var fecha = f.Date is null ? hoy : DateOnly.ParseExact(f.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+            if (f.Period == "day")
+            {
+                var desde = fecha.ToDateTime(TimeOnly.MinValue);
+                return new Periodo("day", desde, desde.AddDays(1));
+            }
+            var inicio = new DateTime(fecha.Year, fecha.Month, 1);
+            return new Periodo("month", inicio, inicio.AddMonths(1));
+        }
+    }
+}

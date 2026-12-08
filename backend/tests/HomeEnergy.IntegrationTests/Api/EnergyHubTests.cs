@@ -2,7 +2,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Dapper;
 using HomeEnergy.IntegrationTests.Mqtt;
+using Microsoft.Data.SqlClient;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using MQTTnet;
 using MQTTnet.Protocol;
@@ -135,6 +138,58 @@ public sealed class EnergyHubTests(SqlServerFixture sql)
         Assert.False(deB.Task.IsCompleted);
     }
 
+    [Fact]
+    public async Task CP22_el_grupo_de_una_sesion_de_demostracion_solo_admite_a_su_hogar()
+    {
+        await using var broker = new MosquittoTestBroker();
+        await broker.StartAsync();
+        await using var api = new ApiFactory(await ApiFactory.NuevaBaseInexistenteAsync(sql), broker.Port);
+        var a = await ApiSesion.RegistrarYEntrarAsync(api, "a@example.com");
+        var b = await ApiSesion.RegistrarYEntrarAsync(api, "b@example.com");
+        var hogarA = (await a.GetFromJsonAsync<Hogar>("/api/v1/household", JsonSerializerOptions.Web, Ct))!.HogarId;
+        var tipos = await a.GetFromJsonAsync<List<JsonElement>>("/api/v1/device-types", Ct);
+        var tv = tipos!.First(t => t.GetProperty("nombre").GetString() == "Televisor").GetProperty("tipoId").GetInt32();
+        var alta = await a.PostAsJsonAsync("/api/v1/devices", new { nombre = "TV", tipoId = tv, habitacion = "Sala" }, Ct);
+        var dispA = (await alta.Content.ReadFromJsonAsync<Dispositivo>(JsonSerializerOptions.Web, Ct))!.DispositivoId;
+        var sesion = Guid.NewGuid();
+        await using (var c = new SqlConnection(api.ConnectionString))
+            await c.ExecuteAsync("""
+                INSERT INTO simulation.SesionSimulacion (SesionSimulacionId, HogarId, Velocidad, InicioVirtualUtc, InicioRealUtc, Estado, Revision)
+                VALUES (@sesion, @hogarA, 60, '2026-12-07T06:00:00', SYSUTCDATETIME(), N'activa', 1);
+                INSERT INTO simulation.DispositivoSimulacion (SesionSimulacionId, DispositivoId, PerfilJson, HorariosJson, Protegido,
+                    ControlRemotoHabilitado, ApagadoAutomatico, BloqueadoPorLimite, Escenario, Revision)
+                VALUES (@sesion, @dispA, N'{}', N'[]', 0, 0, 0, 0, N'normal', 1);
+                """, new { sesion, hogarA, dispA });
+
+        await using var hubA = Hub(api, Token(a));
+        await using var hubB = Hub(api, Token(b));
+        var normalA = new TaskCompletionSource<Consumo>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var demoA = new TaskCompletionSource<Consumo>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var deB = new TaskCompletionSource<Consumo>(TaskCreationOptions.RunContinuationsAsynchronously);
+        hubA.On<Consumo>("ConsumptionUpdated", c => (c.Contexto == "normal" ? normalA : demoA).TrySetResult(c));
+        hubB.On<Consumo>("ConsumptionUpdated", c => deB.TrySetResult(c));
+        await hubA.StartAsync(Ct);
+        await hubB.StartAsync(Ct);
+        await hubA.InvokeAsync("UnirseSimulacion", sesion, Ct);
+        await Assert.ThrowsAsync<HubException>(() => hubB.InvokeAsync("UnirseSimulacion", sesion, Ct));
+        await EsperarMqttAsync(api.CreateHttpsClient());
+
+        await PublicarAsync(broker.Port, hogarA, dispA, 55.5m, sesion);
+
+        Assert.Equal($"sim:{sesion}", (await demoA.Task.WaitAsync(TimeSpan.FromSeconds(15), Ct)).Contexto);
+        await Task.Delay(TimeSpan.FromSeconds(2), Ct);
+        Assert.False(deB.Task.IsCompleted);
+        Assert.False(normalA.Task.IsCompleted);
+
+        // Al salir del grupo deja de recibir la demostración.
+        await hubA.InvokeAsync("SalirSimulacion", sesion, Ct);
+        var otra = new TaskCompletionSource<Consumo>(TaskCreationOptions.RunContinuationsAsynchronously);
+        hubA.On<Consumo>("ConsumptionUpdated", c => otra.TrySetResult(c));
+        await PublicarAsync(broker.Port, hogarA, dispA, 60m, sesion, "2026-12-07T18:00:05Z");
+        await Task.Delay(TimeSpan.FromSeconds(2), Ct);
+        Assert.False(otra.Task.IsCompleted);
+    }
+
     private static async Task EsperarMqttAsync(HttpClient http)
     {
         var fin = DateTime.UtcNow.AddSeconds(30);
@@ -147,7 +202,8 @@ public sealed class EnergyHubTests(SqlServerFixture sql)
         throw new TimeoutException("El backend no se conectó al broker MQTT.");
     }
 
-    private static async Task PublicarAsync(int port, int hogarId, int dispositivoId, decimal potenciaW)
+    private static async Task PublicarAsync(int port, int hogarId, int dispositivoId, decimal potenciaW, Guid? sesion = null,
+        string instanteUtc = "2026-12-07T18:00:00Z")
     {
         var payload = JsonSerializer.Serialize(new
         {
@@ -155,9 +211,9 @@ public sealed class EnergyHubTests(SqlServerFixture sql)
             mensajeId = Guid.NewGuid(),
             hogarId,
             dispositivoId,
-            sesionSimulacionId = (Guid?)null,
+            sesionSimulacionId = sesion,
             revision = 1,
-            instanteUtc = "2026-12-07T18:00:00Z",
+            instanteUtc,
             potenciaW,
             enviadoUtc = "2026-12-07T18:00:00Z",
         });

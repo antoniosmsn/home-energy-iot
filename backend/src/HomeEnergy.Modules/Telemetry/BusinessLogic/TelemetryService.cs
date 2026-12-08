@@ -40,11 +40,11 @@ public sealed class TelemetryService(
         }
 
         // SignalR es un aviso, no la fuente de verdad: si un envío falla se registra y se intenta el siguiente; la PWA
-        // repone el estado por REST al reconectar (RF-15). El consumo de una demostración se consolida por sesión (tarea 6).
-        if (mensaje.SesionSimulacionId is null)
-            await AvisarAsync(() => notifier.ConsumoActualizadoAsync(mensaje.HogarId,
-                new ConsumoActualizadoEvento(mensaje.DispositivoId, mensaje.PotenciaW, registro.ConsumoHoyKWh, mensaje.InstanteUtc, Contextos.Normal),
-                cancellationToken), mensaje.MensajeId);
+        // repone el estado por REST al reconectar (RF-15). Cada contexto avisa solo a su grupo: el normal o el de su sesión.
+        await AvisarAsync(() => notifier.ConsumoActualizadoAsync(mensaje.HogarId, mensaje.SesionSimulacionId,
+            new ConsumoActualizadoEvento(mensaje.DispositivoId, mensaje.PotenciaW, registro.ConsumoHoyKWh, mensaje.InstanteUtc,
+                Contextos.De(mensaje.SesionSimulacionId)),
+            cancellationToken), mensaje.MensajeId);
         if (registro.CambioAActivo)
             await AvisarAsync(() => notifier.EstadoSensorCambiadoAsync(mensaje.HogarId, mensaje.SesionSimulacionId,
                 new EstadoSensorEvento(mensaje.DispositivoId, "activo", registro.Revision, Contextos.De(mensaje.SesionSimulacionId), recibidoUtc),

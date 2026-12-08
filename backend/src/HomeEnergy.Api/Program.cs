@@ -54,6 +54,8 @@ builder.Services.AddSingleton<IConexionesTiempoReal>(sp => sp.GetRequiredService
 builder.Services.AddHostedService<BarridoSesionesHub>();
 builder.Services.AddHostedService<HomeEnergy.Api.Workers.MonitorSensoresWorker>();
 builder.Services.AddScoped<IOperacionSensorRepository, OperacionSensorRepository>();
+builder.Services.AddScoped<HomeEnergy.Modules.Energy.Repositories.IConsumoRepository, HomeEnergy.Modules.Energy.Repositories.ConsumoRepository>();
+builder.Services.AddScoped<HomeEnergy.Modules.Energy.BusinessLogic.EnergyService>();
 builder.Services.AddScoped<InventarioSensores>();
 builder.Services.AddSingleton<EstadoSimulador>();
 builder.Services.AddHostedService<HomeEnergy.Api.Workers.PublicadorOperacionesWorker>();

@@ -40,15 +40,15 @@ public sealed class MonitorSensoresTests
     internal sealed class FakeNotifier : IConsumoNotifier
     {
         public List<(int HogarId, Guid? Sesion, EstadoSensorEvento Evento)> Estados { get; } = [];
-        public List<(int HogarId, ConsumoActualizadoEvento Evento)> Consumos { get; } = [];
+        public List<(int HogarId, Guid? Sesion, ConsumoActualizadoEvento Evento)> Consumos { get; } = [];
 
         public bool FallarConsumo { get; set; }
 
-        public Task ConsumoActualizadoAsync(int hogarId, ConsumoActualizadoEvento evento, CancellationToken cancellationToken)
+        public Task ConsumoActualizadoAsync(int hogarId, Guid? sesionSimulacionId, ConsumoActualizadoEvento evento, CancellationToken cancellationToken)
         {
             if (FallarConsumo)
                 throw new InvalidOperationException("SignalR no disponible");
-            Consumos.Add((hogarId, evento));
+            Consumos.Add((hogarId, sesionSimulacionId, evento));
             return Task.CompletedTask;
         }
 

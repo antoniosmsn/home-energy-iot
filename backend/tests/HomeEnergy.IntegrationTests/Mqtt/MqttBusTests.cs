@@ -71,7 +71,7 @@ public sealed class MqttBusTests
 
     private sealed class SinAvisos : IConsumoNotifier
     {
-        public Task ConsumoActualizadoAsync(int hogarId, ConsumoActualizadoEvento evento, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task ConsumoActualizadoAsync(int hogarId, Guid? sesionSimulacionId, ConsumoActualizadoEvento evento, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task EstadoSensorCambiadoAsync(int hogarId, Guid? sesionSimulacionId, EstadoSensorEvento evento, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 

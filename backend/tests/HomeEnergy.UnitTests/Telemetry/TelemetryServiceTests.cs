@@ -45,8 +45,8 @@ public sealed class TelemetryServiceTests
         var guardada = Assert.Single(_mediciones.Registradas);
         Assert.Equal(m.MensajeId, guardada.Mensaje.MensajeId);
         Assert.Equal(Ahora, guardada.RecibidoUtc);
-        var (hogarId, evento) = Assert.Single(_notifier.Consumos);
-        Assert.Equal(1, hogarId);
+        var (hogarId, sesion, evento) = Assert.Single(_notifier.Consumos);
+        Assert.Equal((1, (Guid?)null), (hogarId, sesion));
         Assert.Equal(new ConsumoActualizadoEvento(7, 482.5m, 0.25m, m.InstanteUtc, "normal"), evento);
         Assert.Empty(_bitacora.Eventos);
     }
@@ -72,7 +72,7 @@ public sealed class TelemetryServiceTests
         await Procesar(Muestra() with { SesionSimulacionId = sesion });
 
         Assert.Equal((1, (Guid?)sesion, new EstadoSensorEvento(7, "activo", 1, $"sim:{sesion}", Ahora)), Assert.Single(_notifier.Estados));
-        Assert.Empty(_notifier.Consumos);
+        Assert.Equal($"sim:{sesion}", Assert.Single(_notifier.Consumos).Evento.Contexto);
     }
 
     [Fact]
@@ -88,15 +88,17 @@ public sealed class TelemetryServiceTests
     }
 
     [Fact]
-    public async Task Procesar_muestra_de_una_sesion_de_simulacion_se_guarda_pero_no_va_al_grupo_normal()
+    public async Task Procesar_muestra_de_una_sesion_de_simulacion_avisa_solo_al_grupo_de_su_sesion()
     {
-        var m = Muestra() with { SesionSimulacionId = Guid.NewGuid() };
+        var sesion = Guid.NewGuid();
+        _mediciones.Siguiente = new RegistroMedicion("INSERTADA", null, 3, Integrada: true, ConsumoHoyKWh: 0.5m, CambioAActivo: false);
+        var m = Muestra() with { SesionSimulacionId = sesion };
 
         var r = await Procesar(m);
 
         Assert.IsType<ResultadoMedicion.Aceptada>(r);
         Assert.Single(_mediciones.Registradas);
-        Assert.Empty(_notifier.Consumos);
+        Assert.Equal((1, (Guid?)sesion, new ConsumoActualizadoEvento(7, 1000m, 0.5m, m.InstanteUtc, $"sim:{sesion}")), Assert.Single(_notifier.Consumos));
     }
 
     [Fact]

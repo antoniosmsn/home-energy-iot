@@ -1,4 +1,5 @@
 using HomeEnergy.Api.Security;
+using HomeEnergy.Modules.Energy.Repositories;
 using HomeEnergy.Modules.Identity.Repositories;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
@@ -7,10 +8,11 @@ namespace HomeEnergy.Api.Hubs;
 
 /// <summary>
 /// Hub de tiempo real de la PWA (XV-B, XVI-F-6). Solo cuentas de hogar; cada conexión se une al grupo normal del hogar
-/// de su token, nunca a uno indicado por el cliente (RNF-02). Cierra el hallazgo H-010.
+/// de su token, nunca a uno indicado por el cliente (RNF-02). Cierra el hallazgo H-010. Una demostración se sigue
+/// uniéndose a su grupo, solo si la sesión es del hogar del token.
 /// </summary>
 [Authorize(Policy = Politicas.Hogar)]
-public sealed class EnergyHub(ConexionesHub conexiones, IIdentityRepository identidad) : Hub
+public sealed class EnergyHub(ConexionesHub conexiones, IIdentityRepository identidad, IConsumoRepository consumo) : Hub
 {
     public const string Path = "/hubs/energy";
     public const string ConsumptionUpdated = nameof(ConsumptionUpdated);
@@ -32,6 +34,17 @@ public sealed class EnergyHub(ConexionesHub conexiones, IIdentityRepository iden
         await Groups.AddToGroupAsync(Context.ConnectionId, GrupoNormal(Context.User!.HogarId()));
         await base.OnConnectedAsync();
     }
+
+    /// <summary>Recibe los eventos de una sesión de demostración del propio hogar; otra sesión → HubException.</summary>
+    public async Task UnirseSimulacion(Guid sesionSimulacionId)
+    {
+        if (await consumo.ValidarFiltrosAsync(Context.User!.HogarId(), null, sesionSimulacionId, Context.ConnectionAborted) != "OK")
+            throw new HubException("Sesión de demostración no encontrada.");
+        await Groups.AddToGroupAsync(Context.ConnectionId, GrupoSesion(Context.User!.HogarId(), sesionSimulacionId));
+    }
+
+    public Task SalirSimulacion(Guid sesionSimulacionId) =>
+        Groups.RemoveFromGroupAsync(Context.ConnectionId, GrupoSesion(Context.User!.HogarId(), sesionSimulacionId));
 
     public override Task OnDisconnectedAsync(Exception? exception)
     {
