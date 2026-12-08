@@ -3,6 +3,7 @@ import { vi } from 'vitest';
 import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { AuthService } from '../../core/auth/auth.service';
 import { ConsumoApi, ConsumoDispositivoActual, ResumenActual } from '../../core/api/consumo.api';
 import { Copia } from '../../core/offline/cache-lectura.service';
 import { ConectividadService } from '../../core/offline/conectividad.service';
@@ -222,6 +223,40 @@ describe('InicioComponent (RF-12, RF-15, RF-26)', () => {
     el = await render();
     expect(t(el, 'costo')).toContain('Configure su tarifa');
     expect(el.querySelector('[data-testid="costo"] a[href="/settings"]')).not.toBeNull();
+  });
+
+  it('reserva el espacio del costo y del gráfico del día mientras cargan, para no desplazar la lista (CLS)', async () => {
+    let costoHoy!: (c: CostoConsumo) => void;
+    tarifa.costo = (p) => (p === 'day' ? new Promise((r) => (costoHoy = r)) : Promise.resolve(costo(p, 950)));
+    TestBed.overrideProvider(ConsumoApi, { useValue: { historial: () => new Promise(() => undefined) } });
+    TestBed.inject(AuthService).establecer({ accessToken: `x.${btoa('{"sub":"1"}')}.y`, expiresUtc: new Date(AHORA + 600_000).toISOString(), rol: 'UsuarioHogar', hogarId: 1 });
+    const el = await render();
+
+    for (const id of ['costo-cargando', 'dia-cargando']) {
+      const reservado = el.querySelector(`[data-testid="${id}"]`);
+      expect([id, reservado?.getAttribute('aria-busy')]).toEqual([id, 'true']);
+      expect(reservado?.className).toMatch(/min-h-/);
+    }
+  });
+
+  it('si el costo o el gráfico no llegan, sus tarjetas conservan el espacio con un aviso', async () => {
+    const el = await render();
+
+    expect(el.querySelector('[data-testid="costo-cargando"]')).toBeNull();
+    expect(t(el, 'costo')).toContain('No se pudo obtener el costo aproximado');
+    expect(el.querySelector('[data-testid="costo"]')?.className).toMatch(/min-h-/);
+    expect(t(el, 'dia')).toContain('No se pudo cargar el consumo de hoy por hora');
+    expect(el.querySelector('[data-testid="dia"]')?.className).toMatch(/min-h-/);
+  });
+
+  it('las recomendaciones (cantidad variable) van después de la lista de equipos', async () => {
+    tarifa.recomendaciones = () =>
+      Promise.resolve([{ regla: 'R1', dispositivoId: 2, dispositivo: 'Televisor', mensaje: 'Apague el televisor.', condicion: 'Consumo alto.' }]);
+    const el = await render();
+
+    const lista = el.querySelector('[data-testid="lista-equipos"]')!;
+    const recomendacion = el.querySelector('[data-testid="recomendacion"]')!;
+    expect(lista.compareDocumentPosition(recomendacion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('inicio muestra las recomendaciones con su condición', async () => {

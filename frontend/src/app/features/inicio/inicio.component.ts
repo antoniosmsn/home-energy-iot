@@ -102,8 +102,19 @@ interface Fila {
       </section>
     </div>
 
-    @if (costoHoy(); as c) {
-      <section data-testid="costo" aria-labelledby="costo-titulo" class="panel mt-4 p-5 sm:p-6">
+    <!-- Costo y gráfico llegan después de la lista: sus tarjetas reservan el espacio para no desplazarla (CLS). -->
+    @if (!soloLectura() && estadoCosto() === 'cargando') {
+      <div data-testid="costo-cargando" aria-busy="true" aria-label="Cargando el costo aproximado" class="panel mt-4 min-h-40 p-5 sm:p-6">
+        <span class="block h-4 w-36 animate-pulse rounded bg-slate-200"></span>
+        <span class="mt-3 block h-8 w-28 animate-pulse rounded bg-slate-200"></span>
+      </div>
+    } @else if (!soloLectura() && estadoCosto() === 'error') {
+      <section data-testid="costo" aria-labelledby="costo-titulo" class="panel mt-4 min-h-40 p-5 sm:p-6">
+        <h2 id="costo-titulo" class="text-sm font-medium text-slate-600">Costo aproximado</h2>
+        <p class="mt-2 text-sm text-slate-700">No se pudo obtener el costo aproximado. Se volverá a consultar al abrir Inicio.</p>
+      </section>
+    } @else if (!soloLectura() && costoHoy(); as c) {
+      <section data-testid="costo" aria-labelledby="costo-titulo" class="panel mt-4 min-h-40 p-5 sm:p-6">
         <h2 id="costo-titulo" class="text-sm font-medium text-slate-600">Costo aproximado</h2>
         @if (c.costoCRC !== null) {
           <dl class="mt-2 flex flex-wrap gap-x-10 gap-y-2">
@@ -130,27 +141,19 @@ interface Fila {
       </section>
     }
 
-    @if (recomendaciones().length) {
-      <section aria-labelledby="recomendaciones-titulo" class="mt-8">
-        <h2 id="recomendaciones-titulo" class="text-lg font-semibold">Recomendaciones de ahorro</h2>
-        <ul class="mt-3 grid gap-3 sm:grid-cols-2">
-          @for (r of recomendaciones(); track r.regla + r.dispositivoId) {
-            <li data-testid="recomendacion" class="panel flex gap-3 p-4">
-              <span class="mt-0.5 shrink-0 text-energia"><app-icono nombre="rayo" [tamano]="18" /></span>
-              <div>
-                <p class="text-sm font-medium text-slate-900">{{ r.mensaje }}</p>
-                <p class="mt-1 text-xs text-slate-600">Por qué: {{ r.condicion }}</p>
-              </div>
-            </li>
-          }
-        </ul>
-      </section>
-    }
-
-    @if (dia(); as d) {
-      <section aria-labelledby="dia-titulo" class="panel mt-4 p-5 sm:p-6">
+    @if (estadoDia() === 'cargando') {
+      <div data-testid="dia-cargando" aria-busy="true" aria-label="Cargando el consumo de hoy por hora" class="panel mt-4 min-h-76 p-5 sm:p-6">
+        <span class="block h-4 w-44 animate-pulse rounded bg-slate-200"></span>
+        <span class="mt-4 block h-40 animate-pulse rounded bg-slate-100"></span>
+      </div>
+    } @else {
+      <section data-testid="dia" aria-labelledby="dia-titulo" class="panel mt-4 min-h-76 p-5 sm:p-6">
         <h2 id="dia-titulo" class="text-sm font-medium text-slate-600">Consumo de hoy por hora</h2>
-        <div class="mt-4"><app-barras [puntos]="barras()" titulo="Energía por hora de hoy" [resumen]="resumen()" /></div>
+        @if (dia()) {
+          <div class="mt-4"><app-barras [puntos]="barras()" titulo="Energía por hora de hoy" [resumen]="resumen()" /></div>
+        } @else {
+          <p class="mt-2 text-sm text-slate-700">No se pudo cargar el consumo de hoy por hora.</p>
+        }
       </section>
     }
 
@@ -218,6 +221,23 @@ interface Fila {
         </div>
       }
     </section>
+
+    @if (recomendaciones().length) {
+      <section aria-labelledby="recomendaciones-titulo" class="mt-8">
+        <h2 id="recomendaciones-titulo" class="text-lg font-semibold">Recomendaciones de ahorro</h2>
+        <ul class="mt-3 grid gap-3 sm:grid-cols-2">
+          @for (r of recomendaciones(); track r.regla + r.dispositivoId) {
+            <li data-testid="recomendacion" class="panel flex gap-3 p-4">
+              <span class="mt-0.5 shrink-0 text-energia"><app-icono nombre="rayo" [tamano]="18" /></span>
+              <div>
+                <p class="text-sm font-medium text-slate-900">{{ r.mensaje }}</p>
+                <p class="mt-1 text-xs text-slate-600">Por qué: {{ r.condicion }}</p>
+              </div>
+            </li>
+          }
+        </ul>
+      </section>
+    }
   `,
 })
 export class InicioComponent implements OnInit {
@@ -235,6 +255,8 @@ export class InicioComponent implements OnInit {
   protected readonly estado = computed(() => (this.enLinea() ? this.realtime.estado() : 'desconectado'));
   protected readonly textoEstado = computed(() => ({ conectado: 'En línea', conectando: 'Conectando…', desconectado: 'Sin conexión' })[this.estado()]);
   protected readonly dia = signal<HistorialConsumo | null>(null);
+  protected readonly estadoDia = signal<'cargando' | 'listo'>('cargando');
+  protected readonly estadoCosto = signal<'cargando' | 'listo' | 'error'>('cargando');
   private readonly listo = signal(false);
   protected readonly cargando = computed(() => !this.realtime.resumen() && !this.listo());
   protected readonly sinDatos = computed(() => !this.realtime.resumen() && this.listo());
@@ -305,16 +327,23 @@ export class InicioComponent implements OnInit {
     try {
       this.dia.set((await this.cache.consultar(`historial:normal:day:${hoy}`, () => this.api.historial('day', hoy, null))).valor);
     } catch {
-      /* sin gráfico: el resto de la pantalla sigue */
+      /* sin gráfico: su tarjeta lo avisa y el resto de la pantalla sigue */
     }
+    this.estadoDia.set('listo');
     await inicio.catch(() => undefined);
     this.listo.set(true);
   }
 
-  /** Costo y recomendaciones no tienen copia sin conexión: si no llegan, sus tarjetas no se muestran. */
+  /** Costo y recomendaciones no tienen copia sin conexión: si el costo no llega, su tarjeta lo avisa; sin recomendaciones no se muestran. */
   private async cargarCostoYRecomendaciones(hoy: string): Promise<void> {
     await Promise.all([
-      this.tarifas.costo('day', hoy).then((c) => this.costoHoy.set(c), () => undefined),
+      this.tarifas.costo('day', hoy).then(
+        (c) => {
+          this.costoHoy.set(c);
+          this.estadoCosto.set('listo');
+        },
+        () => this.estadoCosto.set('error'),
+      ),
       this.tarifas.costo('month', hoy).then((c) => this.costoMes.set(c), () => undefined),
       this.tarifas.recomendaciones().then((r) => this.recomendaciones.set(r), () => undefined),
     ]);
