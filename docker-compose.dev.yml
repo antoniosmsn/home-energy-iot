@@ -1,0 +1,45 @@
+# Infraestructura de desarrollo: solo SQL Server y Mosquitto (H-004).
+# Backend, PWA y simulador corren nativos. Uso: docker compose -f docker-compose.dev.yml up -d
+name: home-energy-dev
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Express
+      MSSQL_SA_PASSWORD: ${SQL_SA_PASSWORD:?definir SQL_SA_PASSWORD en .env}
+      TZ: UTC
+    ports:
+      - "1433:1433"
+    volumes:
+      - sqldata:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  mqtt:
+    image: eclipse-mosquitto:2
+    entrypoint: ["/bin/sh", "/init-passwd.sh"]
+    environment:
+      MQTT_BACKEND_USER: ${MQTT_BACKEND_USER:?}
+      MQTT_BACKEND_PASSWORD: ${MQTT_BACKEND_PASSWORD:?}
+      MQTT_SIMULATOR_USER: ${MQTT_SIMULATOR_USER:?}
+      MQTT_SIMULATOR_PASSWORD: ${MQTT_SIMULATOR_PASSWORD:?}
+    ports:
+      - "8883:8883"
+    volumes:
+      - ./infrastructure/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./infrastructure/mosquitto/acl:/mosquitto/config/acl:ro
+      - ./infrastructure/mosquitto/init-passwd.sh:/init-passwd.sh:ro
+      - ./infrastructure/certs/out:/mosquitto/certs:ro
+      - mqttdata:/mosquitto/data
+    restart: unless-stopped
+
+volumes:
+  sqldata:
+  mqttdata:

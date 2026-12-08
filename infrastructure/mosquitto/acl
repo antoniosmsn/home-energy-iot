@@ -1,0 +1,27 @@
+# ACL por rol (sección XVI-G-1). Cada rol solo publica y lee los tópicos de su lado del contrato.
+
+user simulator
+topic write energy/v1/telemetry/#
+topic write energy/v1/devices/ack
+topic write energy/v1/devices/commandack/#
+topic write energy/v1/devices/sync/request
+topic write energy/v1/simulations/ack
+topic write energy/v1/simulations/tick-ack
+topic write energy/v1/simulator/status
+topic read energy/v1/devices/config
+topic read energy/v1/devices/command/#
+topic read energy/v1/devices/sync/response
+topic read energy/v1/simulations/config
+
+user backend
+topic read energy/v1/telemetry/#
+topic read energy/v1/devices/ack
+topic read energy/v1/devices/commandack/#
+topic read energy/v1/devices/sync/request
+topic read energy/v1/simulations/ack
+topic read energy/v1/simulations/tick-ack
+topic read energy/v1/simulator/status
+topic write energy/v1/devices/config
+topic write energy/v1/devices/command/#
+topic write energy/v1/devices/sync/response
+topic write energy/v1/simulations/config
