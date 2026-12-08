@@ -14,6 +14,7 @@ __pycache__/
 *.egg-info/
 # Secretos y artefactos locales
 .env
+.env.dev
 infrastructure/certs/out/
 infrastructure/mosquitto/passwd
 .mailbox/

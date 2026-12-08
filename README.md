@@ -116,13 +116,27 @@ Los comandos usan Bash (Git Bash en Windows) y se ejecutan desde la raíz del re
 hacen falta Docker, Bash y OpenSSL. La verificación desde un clon limpio (`verify-cp24.sh`) usa además Git, curl y
 Python 3.10 o posterior.
 
-En PowerShell, `bash` no es Git Bash: abre `C:\Windows\System32\bash.exe`, el lanzador de WSL, que falla con
-`execvpe(/bin/bash) failed` si no hay una distribución de Linux instalada. Abra una terminal de Git Bash, o desde
-PowerShell llame a Git Bash por su ruta:
+### En Windows con PowerShell
 
-```powershell
-& "C:\Program Files\Git\bin\bash.exe" infrastructure/certs/generate-dev-certs.sh
-```
+La forma más simple es abrir una terminal de Git Bash y copiar los comandos tal como aparecen. Si prefiere
+PowerShell, tenga en cuenta tres diferencias:
+
+- **`bash` no es Git Bash.** En PowerShell, `bash` abre `C:\Windows\System32\bash.exe`, el lanzador de WSL, que
+  falla con `execvpe(/bin/bash) failed` si no hay una distribución de Linux instalada. Los scripts `.sh` se ejecutan
+  llamando a Git Bash por su ruta.
+- **`curl` no es curl.** En Windows PowerShell 5.1, `curl` es un alias de `Invoke-WebRequest`; use `curl.exe`.
+- **`&&` no existe en Windows PowerShell 5.1.** Separe los comandos con `;` o escríbalos en líneas distintas.
+
+| Bash (Git Bash) | PowerShell |
+| --- | --- |
+| `cp .env.example .env` | `Copy-Item .env.example .env` |
+| `bash infrastructure/certs/generate-dev-certs.sh` | `& "C:\Program Files\Git\bin\bash.exe" infrastructure/certs/generate-dev-certs.sh` |
+| `bash infrastructure/scripts/verify-dev-infra.sh` | `& "C:\Program Files\Git\bin\bash.exe" infrastructure/scripts/verify-dev-infra.sh` |
+| `bash infrastructure/scripts/verify-cp24.sh` | `& "C:\Program Files\Git\bin\bash.exe" infrastructure/scripts/verify-cp24.sh` |
+| `cd frontend && npm ci && npm start` | `cd frontend; npm ci; npm start` |
+| `curl --cacert infrastructure/certs/out/ca.crt https://localhost/api/v1/health` | `curl.exe --ssl-no-revoke --cacert infrastructure/certs/out/ca.crt https://localhost/api/v1/health` |
+
+Los comandos de `docker`, `dotnet`, `npm`, `py` y `.venv/Scripts/python` son iguales en ambas terminales.
 
 ## Desarrollo local
 
