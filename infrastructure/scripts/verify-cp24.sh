@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# CP-24 (RNF-05): instalación desde un clon limpio del repositorio con Docker Compose.
+# Clona el commit actual en una carpeta temporal, crea un .env con secretos aleatorios y la CA local, levanta los cinco
+# servicios y comprueba salud, migraciones, TLS, puertos publicados, rutas de Nginx, una medición de punta a punta y la
+# persistencia tras bajar y subir el stack sin borrar volúmenes. Al final elimina el proyecto (CP24_CONSERVAR=1 lo deja).
+# Uso: bash infrastructure/scripts/verify-cp24.sh   (requiere Docker, git, openssl, curl y Python 3)
+set -euo pipefail
+export MSYS_NO_PATHCONV=1
+
+REPO=$(git -C "$(dirname "$0")/../.." rev-parse --show-toplevel)
+HTTPS_PORT=${CP24_HTTPS_PORT:-8443}
+HTTP_PORT=${CP24_HTTP_PORT:-8081}
+PROYECTO=cp24
+PY=${PYTHON:-}
+if [ -z "$PY" ]; then
+  for c in python3 python "$REPO/simulator/.venv/Scripts/python" "$REPO/simulator/.venv/bin/python"; do
+    if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then PY=$c; break; fi
+  done
+fi
+[ -n "$PY" ] || { echo "Falta Python 3.10+ (defina PYTHON)"; exit 1; }
+
+DIR=$(mktemp -d)
+# Git Bash: ruta mixta (C:/...) que entienden tanto bash como los programas nativos de Windows (git, docker).
+if command -v cygpath >/dev/null 2>&1; then DIR=$(cygpath -m "$DIR"); fi
+fallos=0
+ok()    { echo "  ✔ $*"; }
+falla() { echo "  ✘ $*"; fallos=$((fallos + 1)); }
+dc()    { docker compose -p "$PROYECTO" "$@"; }
+limpiar() {
+  if [ "${CP24_CONSERVAR:-0}" != 1 ] && [ -d "$DIR/repo" ]; then (cd "$DIR/repo" && dc down -v --remove-orphans >/dev/null 2>&1 || true); fi
+  rm -rf "$DIR"
+}
+trap limpiar EXIT
+
+echo "1. Clon limpio de $(git -C "$REPO" rev-parse --short HEAD) en $DIR"
+git clone -q "$REPO" "$DIR/repo"
+cd "$DIR/repo"
+[ -f docker-compose.yml ] || { falla "el clon no tiene docker-compose.yml"; exit 1; }
+
+echo "2. .env con secretos aleatorios y CA local"
+aleatorio() { openssl rand -base64 "$1" | tr -d '/+=\n' | cut -c1-"$2"; }
+sa="Cp24.$(aleatorio 24 20)aA1"
+sed -e "s|^SQL_SA_PASSWORD=.*|SQL_SA_PASSWORD=$sa|" -e "s|^SQL_PASSWORD=.*|SQL_PASSWORD=$sa|" \
+    -e "s|^MQTT_BACKEND_PASSWORD=.*|MQTT_BACKEND_PASSWORD=$(aleatorio 24 24)|" \
+    -e "s|^MQTT_SIMULATOR_PASSWORD=.*|MQTT_SIMULATOR_PASSWORD=$(aleatorio 24 24)|" \
+    -e "s|^JWT_KEY=.*|JWT_KEY=$(openssl rand -base64 48 | tr -d '\n')|" \
+    -e "s|^ADMIN_PASSWORD=.*|ADMIN_PASSWORD=Admin.$(aleatorio 24 20)|" \
+    -e "s|^HTTPS_PORT=.*|HTTPS_PORT=$HTTPS_PORT|" -e "s|^HTTP_PORT=.*|HTTP_PORT=$HTTP_PORT|" .env.example > .env
+bash infrastructure/certs/generate-dev-certs.sh >/dev/null 2>&1
+CA="$DIR/repo/infrastructure/certs/out/ca.crt"
+BASE="https://localhost:$HTTPS_PORT"
+
+echo "3. docker compose up --build --wait"
+dc up -d --build --wait --wait-timeout 600 >/dev/null 2>&1 || { dc ps; dc logs --tail 40 backend; falla "el stack no quedó sano"; exit 1; }
+ok "cinco servicios arriba: $(dc ps --services | sort | tr '\n' ' ')"
+
+sql() { dc exec -T sqlserver /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$sa" -d HomeEnergy -h -1 -W -b -Q "SET NOCOUNT ON; $1" | tr -d '\r' | head -1; }
+comprobar() {
+  echo "4. Comprobaciones ($1)"
+  salud=$(curl -fsS --cacert "$CA" "$BASE/api/v1/health" || true)
+  if [[ $salud == *'"sql":"ok"'* && $salud == *'"mqtt":"conectado"'* ]]; then ok "health por HTTPS validado con la CA: $salud"; else falla "health: $salud"; fi
+  scripts=$(ls database/migrations/*.sql | wc -l | tr -d ' ')
+  filas=$(sql "SELECT COUNT(*) FROM dbo.SchemaVersion")
+  if [ "$filas" = "$scripts" ]; then ok "SchemaVersion con $filas de $scripts scripts"; else falla "SchemaVersion $filas ≠ $scripts scripts"; fi
+  broker=$(dc exec -T simulator python -c "import socket,ssl; c=ssl.create_default_context(cafile='/certs/ca.crt'); s=c.wrap_socket(socket.create_connection(('mqtt',8883),5),server_hostname='mqtt'); print(s.version())" 2>&1 | tr -d '\r')
+  if [[ $broker == TLSv1.* ]]; then ok "broker MQTT con TLS validado por la CA ($broker)"; else falla "TLS del broker: $broker"; fi
+  publicados=$(docker ps --filter "label=com.docker.compose.project=$PROYECTO" --format '{{.Label "com.docker.compose.service"}} {{.Ports}}' | grep -- '->' | awk '{print $1}' | sort -u | tr '\n' ' ')
+  if [ "$publicados" = "frontend " ]; then ok "solo frontend publica puertos"; else falla "servicios con puertos publicados: $publicados"; fi
+  profunda=$(curl -sS --cacert "$CA" -o /dev/null -w '%{http_code} %{content_type}' "$BASE/devices/3")
+  if [[ $profunda == "200 text/html"* ]]; then ok "ruta profunda de Angular → index.html ($profunda)"; else falla "ruta profunda: $profunda"; fi
+  api404=$(curl -sS --cacert "$CA" -o /dev/null -w '%{http_code} %{content_type}' "$BASE/api/v1/no-existe")
+  if [[ $api404 == 404* && $api404 != *text/html* ]]; then ok "API inexistente → 404 del backend ($api404)"; else falla "API inexistente: $api404"; fi
+  redir=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "http://localhost:$HTTP_PORT/devices")
+  if [ "$redir" = "301 $BASE/devices" ]; then ok "HTTP solo redirige a HTTPS ($redir)"; else falla "redirección HTTP: $redir"; fi
+}
+
+comprobar "primer arranque"
+"$PY" "$REPO/infrastructure/scripts/cp24_api.py" "$BASE" "$CA" "$DIR/estado.json" crear || falla "flujo de API"
+aplicado=$(sql "SELECT CONVERT(varchar(23), MAX(AplicadoUtc), 126) FROM dbo.SchemaVersion")
+
+echo "5. docker compose down (sin -v) y up: los volúmenes se conservan"
+dc down >/dev/null 2>&1
+dc up -d --wait --wait-timeout 600 >/dev/null 2>&1 || { falla "el stack no volvió a quedar sano"; exit 1; }
+comprobar "tras reiniciar"
+"$PY" "$REPO/infrastructure/scripts/cp24_api.py" "$BASE" "$CA" "$DIR/estado.json" persistencia || falla "persistencia de datos"
+if [ "$(sql "SELECT CONVERT(varchar(23), MAX(AplicadoUtc), 126) FROM dbo.SchemaVersion")" = "$aplicado" ]; then ok "no se reaplicaron migraciones"; else falla "las migraciones cambiaron tras reiniciar"; fi
+
+echo
+if [ "$fallos" -eq 0 ]; then echo "CP-24 aprobado"; else echo "CP-24 con $fallos fallo(s)"; exit 1; fi

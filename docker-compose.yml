@@ -1,0 +1,116 @@
+# Despliegue local completo (XVI-E, RNF-05, CP-24): cinco servicios; solo el frontend (Nginx) publica puertos.
+# Uso: cp .env.example .env (cambie los secretos) && bash infrastructure/certs/generate-dev-certs.sh
+#      docker compose up -d --build --wait      →  https://localhost (confíe en infrastructure/certs/out/ca.crt)
+# Para desarrollar con backend, PWA y simulador nativos use docker-compose.dev.yml (perfil local con puertos).
+name: home-energy
+
+x-mqtt-cliente: &mqtt-cliente
+  MQTT_HOST: mqtt
+  MQTT_PORT: "8883"
+  MQTT_CA_FILE: /certs/ca.crt
+  TZ: ${TZ:-America/Costa_Rica}
+
+services:
+  frontend:
+    build: { context: ., dockerfile: frontend/Dockerfile }
+    environment:
+      HTTPS_PORT: ${HTTPS_PORT:-443}
+    ports:
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTP_PORT:-80}:80" # solo redirige a HTTPS
+    volumes:
+      - ./infrastructure/certs/out/web.crt:/etc/nginx/certs/web.crt:ro
+      - ./infrastructure/certs/out/web.key:/etc/nginx/certs/web.key:ro
+    depends_on:
+      backend: { condition: service_healthy }
+    networks: [web]
+    restart: unless-stopped
+
+  backend:
+    build: { context: ., dockerfile: backend/Dockerfile }
+    environment:
+      <<: *mqtt-cliente
+      SQL_SERVER: sqlserver
+      SQL_DATABASE: ${SQL_DATABASE:-HomeEnergy}
+      SQL_USER: ${SQL_USER:-sa}
+      SQL_PASSWORD: ${SQL_PASSWORD:?definir SQL_PASSWORD en .env}
+      MQTT_BACKEND_USER: ${MQTT_BACKEND_USER:?}
+      MQTT_BACKEND_PASSWORD: ${MQTT_BACKEND_PASSWORD:?}
+      JWT_KEY: ${JWT_KEY:?definir JWT_KEY en .env}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
+      # Enlace de los correos de recuperación (H-002); el buzón queda en el volumen mailbox.
+      Cuenta__PwaUrl: https://localhost:${HTTPS_PORT:-443}
+    volumes:
+      - ./infrastructure/certs/out/ca.crt:/certs/ca.crt:ro
+      - mailbox:/var/lib/home-energy/mailbox
+    depends_on:
+      sqlserver: { condition: service_healthy }
+      mqtt: { condition: service_healthy }
+    networks: [web, datos, mensajeria]
+    restart: unless-stopped
+
+  simulator:
+    build: { context: ., dockerfile: simulator/Dockerfile }
+    environment:
+      <<: *mqtt-cliente
+      MQTT_SIMULATOR_USER: ${MQTT_SIMULATOR_USER:?}
+      MQTT_SIMULATOR_PASSWORD: ${MQTT_SIMULATOR_PASSWORD:?}
+    volumes:
+      - ./infrastructure/certs/out/ca.crt:/certs/ca.crt:ro
+    depends_on:
+      mqtt: { condition: service_healthy }
+    networks: [mensajeria]
+    restart: unless-stopped
+
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Express
+      MSSQL_SA_PASSWORD: ${SQL_SA_PASSWORD:?definir SQL_SA_PASSWORD en .env}
+      TZ: UTC
+    volumes:
+      - sqldata:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks: [datos]
+    restart: unless-stopped
+
+  mqtt:
+    image: eclipse-mosquitto:2
+    entrypoint: ["/bin/sh", "/init-passwd.sh"]
+    environment:
+      MQTT_BACKEND_USER: ${MQTT_BACKEND_USER:?}
+      MQTT_BACKEND_PASSWORD: ${MQTT_BACKEND_PASSWORD:?}
+      MQTT_SIMULATOR_USER: ${MQTT_SIMULATOR_USER:?}
+      MQTT_SIMULATOR_PASSWORD: ${MQTT_SIMULATOR_PASSWORD:?}
+    volumes:
+      - ./infrastructure/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./infrastructure/mosquitto/acl:/mosquitto/config/acl:ro
+      - ./infrastructure/mosquitto/init-passwd.sh:/init-passwd.sh:ro
+      - ./infrastructure/certs/out/ca.crt:/mosquitto/certs/ca.crt:ro
+      - ./infrastructure/certs/out/server.crt:/mosquitto/certs/server.crt:ro
+      - ./infrastructure/certs/out/server.key:/mosquitto/certs/server.key:ro
+      - mqttdata:/mosquitto/data
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8883"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [mensajeria]
+    restart: unless-stopped
+
+networks:
+  web: {}
+  datos: { internal: true }
+  mensajeria: { internal: true }
+
+volumes:
+  sqldata:
+  mqttdata:
+  mailbox:
