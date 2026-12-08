@@ -13,7 +13,7 @@ de 2026; para repetirlos basta con seguir los comandos de cada sección.
 | Alcance | `HomeEnergy.Modules/*/BusinessLogic`, sin los repositorios: estos solo llaman a los SPs, que se prueban con integración contra SQL Server (H-033) |
 | Fuente | Coverlet (`coverlet.MTP` 10.1.1) en los dos proyectos de prueba; los informes Cobertura se combinan con `infrastructure/scripts/cobertura_umbral.py`, que cuenta una línea como cubierta si alguna prueba la ejecuta |
 | Meta | ≥ 80 % |
-| Resultado | **91,3 %** (798 de 874 líneas) con las 444 pruebas del backend |
+| Resultado | **91,3 %** con las 444 pruebas del backend: 798 de 874 líneas en la compilación Debug local y 686 de 751 en la Release de CI, que cuenta menos líneas instrumentables por las optimizaciones |
 | Periodicidad | Cada integración: el trabajo «Backend (.NET)» de CI publica el valor en el resumen y falla por debajo de la meta |
 | Acción ante incumplimiento | Agregar pruebas antes de aceptar el cambio (Tabla XVIII) |
 
