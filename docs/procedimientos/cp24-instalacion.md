@@ -1,0 +1,77 @@
+# Procedimiento CP-24: instalación desde un clon limpio (RNF-05)
+
+**Requisito (paper).** RNF-05 pide que el sistema se instale y se ejecute con Docker Compose a partir del repositorio,
+con la configuración en variables de entorno, sin secretos versionados y con comunicación cifrada entre la PWA, el
+backend y el broker. CP-24 (Tabla XVII) lo verifica levantando el despliegue desde un clon limpio y comprobando que
+los servicios queden sanos, que las migraciones se apliquen una sola vez y que los datos se conserven al reiniciar.
+
+**Cómo se ejecuta.** El script [`infrastructure/scripts/verify-cp24.sh`](../../infrastructure/scripts/verify-cp24.sh)
+automatiza todo el caso, de modo que cualquier persona puede repetirlo con un solo comando:
+
+```bash
+bash infrastructure/scripts/verify-cp24.sh   # requiere Docker, git, openssl, curl y Python 3.10+
+```
+
+El script hace lo siguiente:
+
+1. Clona el commit actual en una carpeta temporal, de modo que solo usa lo que está versionado.
+2. Crea un `.env` a partir de `.env.example` con contraseñas y clave JWT aleatorias, y con los puertos 8443 (HTTPS) y
+   8081 (HTTP) para no chocar con otros servicios del equipo.
+3. Genera la CA local y los certificados del broker y de Nginx.
+4. Ejecuta `docker compose up -d --build --wait`, que construye las tres imágenes propias y espera a que los cinco
+   servicios pasen su comprobación de salud.
+5. Aplica las comprobaciones de la tabla siguiente.
+6. Ejecuta `docker compose down`, sin `-v`, y luego `up`, para repetir las comprobaciones y verificar la persistencia.
+7. Elimina el proyecto y sus volúmenes. Con `CP24_CONSERVAR=1`, en cambio, los deja para inspeccionarlos.
+
+La validación TLS nunca se desactiva: `curl` y Python confían solo en la CA local. En Windows, el `curl` del sistema
+usa Schannel, que exige consultar la revocación del certificado. Como la CA de desarrollo no publica una lista de
+revocación, el script omite solo esa consulta (`--ssl-no-revoke`) y sigue validando la cadena completa.
+
+| # | Comprobación | Criterio de aprobación |
+|---|---|---|
+| a | `GET https://localhost:8443/api/v1/health` validado con la CA | `"sql":"ok"` y `"mqtt":"conectado"` |
+| b | Filas de `dbo.SchemaVersion` | Igual al número de scripts de `database/migrations` |
+| c | Conexión TLS al broker desde la red interna, con la CA | Se negocia TLS 1.2 o superior |
+| d | Puertos publicados por el proyecto | Solo los publica `frontend` (443 y 80, aquí 8443 y 8081) |
+| e | Registro, inicio de sesión y alta de una refrigeradora por la API | Hay una medición guardada en ≤ 30 s y el hub `/hubs/energy` acepta el cambio a WebSocket (101) a través de Nginx |
+| f | `down` sin `-v` y `up` | La misma cuenta inicia sesión, el equipo conserva su lectura y `MAX(AplicadoUtc)` de las migraciones no cambia |
+| g | Rutas de Nginx | `/devices/3` devuelve `index.html` (200 `text/html`); `/api/v1/no-existe` devuelve la respuesta del backend (`application/problem+json`), no la PWA; HTTP responde 301 hacia HTTPS |
+
+Sin token, la ruta `/api/v1/no-existe` responde 401 y no 404, porque la política por defecto del backend exige una
+sesión antes de resolver la ruta. Lo que interesa comprobar es que Nginx no responde las rutas de la API con
+`index.html`, y eso se cumple en ambos casos.
+
+## Resultado
+
+Ejecución del 8 de diciembre de 2026 sobre el commit `440b6c1`, en Windows 11 con Docker Engine 29.9.3 y Docker
+Compose 5.7.1:
+
+```text
+3. docker compose up --build --wait
+  ✔ cinco servicios arriba: backend frontend mqtt simulator sqlserver
+4. Comprobaciones (primer arranque)
+  ✔ health por HTTPS validado con la CA: {"sql":"ok","mqtt":"conectado",...}
+  ✔ SchemaVersion con 28 de 28 scripts
+  ✔ broker MQTT con TLS validado por la CA (TLSv1.3)
+  ✔ solo frontend publica puertos
+  ✔ ruta profunda de Angular → index.html (200 text/html)
+  ✔ API inexistente → respuesta del backend, no la PWA (401 application/problem+json)
+  ✔ HTTP solo redirige a HTTPS (301 https://localhost:8443/devices)
+ok: cuenta, equipo 1 con lectura 2026-12-08T17:37:07.339Z y WebSocket del hub
+5. docker compose down (sin -v) y up: los volúmenes se conservan
+4. Comprobaciones (tras reiniciar)
+  (las mismas siete comprobaciones, todas ✔)
+ok: la cuenta inicia sesión y el equipo 1 conserva su lectura
+  ✔ no se reaplicaron migraciones
+
+CP-24 aprobado
+```
+
+La primera medición llegó dentro del límite de 30 s, que el script controla esperando como máximo ese tiempo.
+**Resultado: aprobado.** Las dos ejecuciones anteriores del mismo día fallaron por defectos del script y no del despliegue: la
+revocación con Schannel y el uso de `-o /dev/null` con el `curl` nativo de Windows. Ambos se corrigieron antes de
+esta ejecución.
+
+**Límites.** La prueba corre en un solo equipo con certificados de la CA de desarrollo. Antes de un despliegue real
+habría que emitir certificados de una CA reconocida y repetir el caso en el servidor de destino.
