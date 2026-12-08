@@ -17,7 +17,7 @@ public abstract record ResultadoHorario
 }
 
 /// <summary>
-/// Horarios de encendido y apagado del modo normal (RF-23). La base decide si se pueden guardar (control, protección,
+/// Horarios de encendido y apagado (RF-23), del modo normal y de las copias de las demostraciones. La base decide si se pueden guardar (control, protección,
 /// contradicción) y ejecuta cada ocurrencia una sola vez; aquí se avisa a la PWA y se publica el comando creado.
 /// </summary>
 public sealed partial class HorariosService(
@@ -72,6 +72,27 @@ public sealed partial class HorariosService(
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // El comando ya está en el outbox: el trabajador de comandos lo reenvía.
+                LogAvisoFallido(logger, ex, e.ComandoId);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Horarios de las demostraciones vigentes: ejecuta las ocurrencias que su reloj virtual ya alcanzó y avisa los
+    /// comandos en el contexto de cada sesión.
+    /// </summary>
+    public async Task EjecutarDemostracionesAsync(CancellationToken ct)
+    {
+        foreach (var e in await horarios.EjecutarDemostracionesAsync(Ahora, ct))
+        {
+            try
+            {
+                await notifier.ComandoCambiadoAsync(e.HogarId, e.SesionSimulacionId,
+                    new ComandoEvento(e.ComandoId, e.DispositivoId, e.Accion, "horario", "pendiente", null, false, Contextos.De(e.SesionSimulacionId)), ct);
+                await publicador.PublicarAsync(e.ComandoId, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
                 LogAvisoFallido(logger, ex, e.ComandoId);
             }
         }

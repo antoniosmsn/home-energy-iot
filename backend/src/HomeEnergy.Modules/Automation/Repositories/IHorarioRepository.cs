@@ -13,4 +13,6 @@ public interface IHorarioRepository
     Task<string> EliminarAsync(int hogarId, int? usuarioId, int dispositivoId, int horarioId, CancellationToken ct);
 
     Task<IReadOnlyList<HorarioEjecutado>> EjecutarPendientesAsync(DateTime ahoraUtc, CancellationToken ct);
+
+    Task<IReadOnlyList<HorarioDemostracionEjecutado>> EjecutarDemostracionesAsync(DateTime ahoraUtc, CancellationToken ct);
 }

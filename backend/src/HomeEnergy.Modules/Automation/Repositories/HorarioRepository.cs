@@ -37,4 +37,7 @@ public sealed class HorarioRepository(ISqlConnectionFactory db) : IHorarioReposi
 
     public Task<IReadOnlyList<HorarioEjecutado>> EjecutarPendientesAsync(DateTime ahoraUtc, CancellationToken ct) =>
         db.ListAsync<HorarioEjecutado>("automation.PRC_HORARIO_EJECUTAR_PENDIENTES", new { AhoraUtc = ahoraUtc }, ct);
+
+    public Task<IReadOnlyList<HorarioDemostracionEjecutado>> EjecutarDemostracionesAsync(DateTime ahoraUtc, CancellationToken ct) =>
+        db.ListAsync<HorarioDemostracionEjecutado>("automation.PRC_HORARIO_EJECUTAR_DEMOSTRACIONES", new { AhoraUtc = ahoraUtc }, ct);
 }

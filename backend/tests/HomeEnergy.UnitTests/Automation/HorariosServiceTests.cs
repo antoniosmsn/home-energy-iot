@@ -36,6 +36,20 @@ public sealed class HorariosServiceTests
             _notifier.Comandos);
     }
 
+    [Fact]
+    public async Task Ejecutar_demostraciones_avisa_en_el_contexto_de_la_sesion()
+    {
+        var (cmd, sesion) = (Guid.NewGuid(), Guid.NewGuid());
+        _horarios.Demostraciones = [new HorarioDemostracionEjecutado(cmd, 1, 7, sesion, "apagar")];
+
+        await _service.EjecutarDemostracionesAsync(CancellationToken.None);
+
+        Assert.Equal(Ahora, _horarios.Consultado);
+        Assert.Equal([cmd], _publicador.Publicados);
+        Assert.Equal([(1, (Guid?)sesion, new ComandoEvento(cmd, 7, "apagar", "horario", "pendiente", null, false, $"sim:{sesion}"))],
+            _notifier.Comandos);
+    }
+
     private sealed class FakePublicador : IPublicadorComandos
     {
         public Guid? Fallar { get; set; }
@@ -52,7 +66,14 @@ public sealed class HorariosServiceTests
     private sealed class FakeHorarios : IHorarioRepository
     {
         public IReadOnlyList<HorarioEjecutado> Ejecutados { get; set; } = [];
+        public IReadOnlyList<HorarioDemostracionEjecutado> Demostraciones { get; set; } = [];
         public DateTime? Consultado { get; private set; }
+
+        public Task<IReadOnlyList<HorarioDemostracionEjecutado>> EjecutarDemostracionesAsync(DateTime ahoraUtc, CancellationToken ct)
+        {
+            Consultado = ahoraUtc;
+            return Task.FromResult(Demostraciones);
+        }
 
         public Task<IReadOnlyList<HorarioEjecutado>> EjecutarPendientesAsync(DateTime ahoraUtc, CancellationToken ct)
         {

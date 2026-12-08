@@ -177,3 +177,20 @@ async def test_reentrega_despues_del_stop_repite_el_acuse_aplicado(manager, publ
 
     a = _acuses(publisher)
     assert [x["resultado"] for x in a] == ["applied", "applied"] and a[0]["mensajeId"] == a[1]["mensajeId"]
+
+
+async def test_demo_aplica_apagado_en_la_copia(manager, publisher, manual_clock):
+    sesion = str(uuid.uuid4())
+    manager.handle_message(SIMULATIONS_CONFIG, _start(sesion, snapshots=[_snapshot(7, potencia=1000.0)]))
+    await settle()
+
+    manager.handle_message(command_topic(1, 7), _comando("apagar", origen="limite", sesion=sesion))
+    previos = {m["mensajeId"] for m in publisher.en("energy/v1/telemetry/")}
+    await manual_clock.advance(5)
+
+    # Los pasos sin confirmar se reenvían idénticos (contrapresión): solo cuentan los mensajes nuevos.
+    muestras = [m for m in publisher.en("energy/v1/telemetry/") if m["mensajeId"] not in previos]
+    demo = [m["potenciaW"] for m in muestras if m["sesionSimulacionId"] == sesion]
+    normal = [m["potenciaW"] for m in muestras if m["sesionSimulacionId"] is None]
+    assert demo and set(demo) == {0.0}
+    assert normal and all(w > 0 for w in normal)
