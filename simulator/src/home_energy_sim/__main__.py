@@ -1,30 +1,51 @@
-"""Punto de entrada: ``python -m home_energy_sim`` publica muestras del dispositivo demo hasta Ctrl+C."""
+"""Punto de entrada: ``python -m home_energy_sim`` simula el inventario que autoriza el backend hasta Ctrl+C."""
 
 import asyncio
 import contextlib
 import logging
 
+from .bus import CONECTADO, MqttBus
 from .clock import SystemClock
 from .config import load_config
-from .publisher import MqttPublisher
-from .skeleton import run_skeleton
+from .manager import SensorManager
+from .status import publicar_estado
+
+log = logging.getLogger(__name__)
+
+
+async def _reintentar_sync(manager: SensorManager, clock: SystemClock) -> None:
+    while True:
+        manager.tick()
+        await clock.sleep(1)
 
 
 async def _run() -> None:
     config = load_config()
-    publisher = MqttPublisher(
-        config.mqtt_host, config.mqtt_port, config.mqtt_user, config.mqtt_password, config.mqtt_ca_file
-    )
-    publisher.start()
-    stop = asyncio.Event()
-    logging.getLogger(__name__).info(
-        "Simulando hogar %s, dispositivo %s (%s W ±10 %%) cada 5 s",
-        config.hogar_id, config.dispositivo_id, config.potencia_base_w,
-    )
+    eventos: asyncio.Queue = asyncio.Queue(maxsize=1000)
+    bus = MqttBus(config.mqtt_host, config.mqtt_port, config.mqtt_user, config.mqtt_password, config.mqtt_ca_file,
+                  asyncio.get_running_loop(), eventos)
+    clock = SystemClock()
+    manager = SensorManager(bus, clock)
+    bus.start()
+    fondo = [asyncio.create_task(publicar_estado(bus, manager, clock)), asyncio.create_task(_reintentar_sync(manager, clock))]
+    log.info("Simulador iniciado; esperando el inventario del backend")
     try:
-        await run_skeleton(publisher, SystemClock(), config.hogar_id, config.dispositivo_id, config.potencia_base_w, stop)
+        while True:
+            evento = await eventos.get()
+            try:
+                if evento == CONECTADO:
+                    manager.request_sync()
+                else:
+                    _, topic, payload = evento
+                    manager.handle_message(topic, payload)
+            except Exception:
+                log.exception("Error al procesar un evento MQTT; el simulador sigue")
     finally:
-        publisher.stop()
+        for t in fondo:
+            t.cancel()
+        await asyncio.gather(*fondo, return_exceptions=True)
+        await manager.close()
+        bus.stop()
 
 
 def main() -> None:

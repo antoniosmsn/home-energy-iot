@@ -6,9 +6,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
-# Máximo del contrato MQTT v1 dividido entre la variación máxima de RF-07 (+10 %).
-POTENCIA_BASE_MAXIMA_W = 999_999.99 / 1.1
-
 
 @dataclass(frozen=True)
 class SimulatorConfig:
@@ -17,9 +14,6 @@ class SimulatorConfig:
     mqtt_user: str | None
     mqtt_password: str | None
     mqtt_ca_file: Path | None
-    hogar_id: int
-    dispositivo_id: int
-    potencia_base_w: float
 
 
 def _buscar_env(desde: Path) -> Path | None:
@@ -59,20 +53,10 @@ def load_config(start: Path | None = None, environ: Mapping[str, str] | None = N
             base = Path.cwd() if "MQTT_CA_FILE" in entorno or archivo is None else archivo.parent
             ca_path = base / ca_path
 
-    potencia_base_w = float(valores.get("SKELETON_POTENCIA_BASE_W", "150"))
-    if not 0 < potencia_base_w <= POTENCIA_BASE_MAXIMA_W:
-        raise ValueError(
-            f"SKELETON_POTENCIA_BASE_W debe estar entre 0 y {POTENCIA_BASE_MAXIMA_W:.2f} W "
-            "para que la variación de ±10 % respete el máximo del contrato (999999.99 W)."
-        )
-
     return SimulatorConfig(
         mqtt_host=valores.get("MQTT_HOST", "localhost"),
         mqtt_port=int(valores.get("MQTT_PORT", "8883")),
         mqtt_user=valores.get("MQTT_SIMULATOR_USER"),
         mqtt_password=valores.get("MQTT_SIMULATOR_PASSWORD"),
         mqtt_ca_file=ca_path,
-        hogar_id=int(valores.get("SKELETON_HOGAR_ID", "1")),
-        dispositivo_id=int(valores.get("SKELETON_DISPOSITIVO_ID", "1")),
-        potencia_base_w=potencia_base_w,
     )
