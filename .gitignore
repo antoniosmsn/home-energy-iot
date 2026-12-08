@@ -1,0 +1,28 @@
+# .NET
+bin/
+obj/
+*.user
+TestResults/
+# Node / Angular
+node_modules/
+.angular/
+dist/
+# Python
+__pycache__/
+.venv/
+.pytest_cache/
+*.egg-info/
+# Secretos y artefactos locales
+.env
+infrastructure/certs/out/
+infrastructure/mosquitto/passwd
+.mailbox/
+*.pfx
+*.key
+*.pem
+# Herramientas
+.superpowers/
+.vs/
+.idea/
+test-results/
+playwright-report/

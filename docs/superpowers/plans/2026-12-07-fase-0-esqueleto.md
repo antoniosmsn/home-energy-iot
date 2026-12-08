@@ -32,7 +32,7 @@
 
 ---
 
-### Tarea 1: Raíz del monorepo y documentación base
+### Task 1 (Tarea): Raíz del monorepo y documentación base
 
 **Archivos:**
 - Crear: `.gitignore`, `.editorconfig`, `.gitattributes`, `README.md`, `global.json`, `docs/hallazgos-del-paper.md`, `docs/trazabilidad.md`, `.env.example`
@@ -45,7 +45,7 @@
 - [ ] **Paso 6:** `README.md` con el propósito, un enlace al paper y al diseño, los requisitos (Docker, SDK de .NET, Node 20.19+, Python 3.12) y la sección "Desarrollo local" (se completa en la Tarea 9).
 - [ ] **Paso 7:** commit `chore: estructura base del monorepo y bitácora de hallazgos`.
 
-### Tarea 2: Infraestructura de desarrollo (SQL Server + Mosquitto TLS/ACL)
+### Task 2 (Tarea): Infraestructura de desarrollo (SQL Server + Mosquitto TLS/ACL)
 
 **Archivos:**
 - Crear: `docker-compose.dev.yml`, `infrastructure/certs/generate-dev-certs.sh`, `infrastructure/certs/README.md`, `infrastructure/mosquitto/mosquitto.conf`, `infrastructure/mosquitto/acl`, `infrastructure/mosquitto/init-passwd.sh`, `infrastructure/scripts/verify-dev-infra.sh`
@@ -61,7 +61,7 @@
 - [ ] **Paso 7:** correr `bash infrastructure/certs/generate-dev-certs.sh && docker compose -f docker-compose.dev.yml up -d && bash infrastructure/scripts/verify-dev-infra.sh` → esperado: cinco líneas `OK`.
 - [ ] **Paso 8:** commit `feat(infra): SQL Server y Mosquitto TLS/ACL para desarrollo`.
 
-### Tarea 3: Solución .NET, migrador y primer esquema
+### Task 3 (Tarea): Solución .NET, migrador y primer esquema
 
 **Archivos:**
 - Crear: `backend/HomeEnergy.slnx`, `backend/Directory.Build.props` (`net10.0`, `Nullable enable`, `TreatWarningsAsErrors true`, `ImplicitUsings enable`), `backend/Directory.Packages.props` (CPM)
@@ -96,7 +96,7 @@
 - [ ] **Paso 6:** `dotnet test backend --filter SqlMigratorTests` → PASA.
 - [ ] **Paso 7:** commit `feat(db): migrador con SchemaVersion y esquema inicial de telemetría`.
 
-### Tarea 4: Módulo Telemetry — procesar una medición
+### Task 4 (Tarea): Módulo Telemetry — procesar una medición
 
 **Archivos:**
 - Crear: `backend/src/HomeEnergy.Modules/Telemetry/Models/{MedicionMensaje.cs, ResultadoMedicion.cs, ConsumoActualizadoEvento.cs}`, `Telemetry/BusinessLogic/{TelemetryService.cs, ITelemetryService.cs, IConsumoNotifier.cs}`, `Telemetry/Repositories/{IMedicionRepository.cs, MedicionRepository.cs}`, `Devices/Repositories/{IDispositivoContextoRepository.cs, DispositivoContextoRepository.cs}`
@@ -124,7 +124,7 @@
 - [ ] **Paso 5:** `dotnet test backend` → PASAN las unitarias y las de integración de la Tarea 3, paso 5.
 - [ ] **Paso 6:** commit `feat(telemetry): validación, deduplicación y persistencia de mediciones`.
 
-### Tarea 5: Host de la API, listener MQTT, SignalR y salud
+### Task 5 (Tarea): Host de la API, listener MQTT, SignalR y salud
 
 **Archivos:**
 - Crear: `backend/src/HomeEnergy.Api/{Program.cs, appsettings.json, appsettings.Development.json, Hubs/EnergyHub.cs, Hubs/SignalRConsumoNotifier.cs, Modules/Health/HealthController.cs}`
@@ -146,7 +146,7 @@
 - [ ] **Paso 6:** prueba manual: con la infraestructura arriba, `dotnet run --project backend/src/HomeEnergy.Api` → `GET https://localhost:5001/api/v1/health` devuelve `sql:"ok", mqtt:"conectado"`.
 - [ ] **Paso 7:** commit `feat(api): host, listener MQTT con reconexión, hub SignalR y salud`.
 
-### Tarea 6: Simulador Python mínimo
+### Task 6 (Tarea): Simulador Python mínimo
 
 **Archivos:**
 - Crear: `simulator/pyproject.toml` (paquete `home_energy_sim`; dependencias `paho-mqtt>=2,<3`; dev `pytest`, `pytest-asyncio`, `jsonschema`), `simulator/src/home_energy_sim/{__init__.py, config.py, messages.py, clock.py, publisher.py, skeleton.py, __main__.py}`
@@ -169,7 +169,7 @@
 - [ ] **Paso 4:** `python -m pytest` → PASA.
 - [ ] **Paso 5:** commit `feat(simulator): publicación de muestras cada 5 s por MQTT TLS`.
 
-### Tarea 7: PWA Angular mínima
+### Task 7 (Tarea): PWA Angular mínima
 
 **Archivos:**
 - Crear: `frontend/` con `ng new frontend --routing --style=scss --ssr=false`, `ng add @angular/material`, `ng add @angular/pwa`, `npm i @microsoft/signalr`
@@ -191,7 +191,7 @@
 - [ ] **Paso 4:** `npx ng test --watch=false && npx ng build` → PASA.
 - [ ] **Paso 5:** commit `feat(frontend): PWA mínima con actualización por SignalR`.
 
-### Tarea 8: CI en GitHub Actions
+### Task 8 (Tarea): CI en GitHub Actions
 
 **Archivos:**
 - Crear: `.github/workflows/ci.yml`
@@ -205,7 +205,7 @@
 - [ ] **Paso 2:** validar la sintaxis con `gh workflow view` tras el push (Tarea 9) y comprobar que los tres jobs estén en verde con `gh run watch`.
 - [ ] **Paso 3:** commit `ci: build y pruebas de backend, simulador y frontend`.
 
-### Tarea 9: Prueba de punta a punta, README, repositorio y etiqueta v0.0
+### Task 9 (Tarea): Prueba de punta a punta, README, repositorio y etiqueta v0.0
 
 **Archivos:**
 - Crear: `tests/e2e/package.json`, `tests/e2e/playwright.config.ts`, `tests/e2e/skeleton.spec.ts`
