@@ -90,3 +90,24 @@ instalar la CA de desarrollo en el sistema ni ignorar otros errores de TLS.
 Los puntajes están en [`calidad/lighthouse-puntajes.json`](calidad/lighthouse-puntajes.json). La auditoría manual en
 Chrome de computadora y la instalación en dispositivos forman parte de CP-23 y siguen pendientes
 ([procedimiento](procedimientos/cp23-usabilidad-compatibilidad.md)).
+
+## Verificación final de v1.0
+
+Antes de publicar v1.0 se ejecutaron todas las suites el 8 de diciembre de 2026:
+
+| Suite | Resultado |
+|---|---|
+| Backend (unitarias e integración) | 444 de 444 |
+| Simulador | 81 de 81 |
+| Scripts de calidad (`infrastructure/scripts/tests`) | 3 de 3 |
+| PWA | 144 de 144, después de las correcciones de la revisión final |
+| Integración continua (GitHub Actions) | Backend, simulador y PWA en verde, con la cobertura del dominio en 91,3 % |
+| Instalación desde un clon limpio (CP-24) | Aprobada sobre `cac28a5` ([resultado](procedimientos/cp24-instalacion.md)) |
+| Punta a punta (Playwright, 12 pruebas) | 11 de 12 en la corrida completa |
+
+La prueba de punta a punta que falló fue «la sesión se conserva al recargar la página». Ocurrió en el primer
+arranque del servidor de desarrollo de la PWA, justo después de borrar su caché. La traza muestra que la renovación
+de la sesión que siguió a la recarga quedó abortada en el navegador. Si el servidor ya había rotado la cookie, el
+navegador no recibió la nueva y las renovaciones siguientes respondieron 401. Las pruebas de ese incremento se
+repitieron tres veces y pasaron las 12 ejecuciones. Que una recarga a mitad de la renovación haga perder la sesión
+queda registrado como limitación conocida de la rotación de un solo uso.

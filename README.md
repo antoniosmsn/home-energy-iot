@@ -48,32 +48,52 @@ aplicación. El paper es la especificación; cada desviación o vacío está en
     la persona confirme el encendido, e historial de órdenes. Los equipos protegidos nunca se apagan a distancia.
   - *Demostraciones:* alertas, órdenes y horarios usan el reloj virtual de la sesión sin tocar el contexto normal
     (H-029).
-- **Despliegue (v1.0):** Docker Compose con los cinco servicios. Nginx sirve la PWA por HTTPS y enruta `/api` y
-  `/hubs` al backend; el simulador, SQL Server y Mosquitto solo se comunican por redes internas. La instalación se
-  verifica desde un clon limpio (CP-24), y calidad medida: cobertura del dominio, OWASP ZAP y Lighthouse ([`docs/calidad.md`](docs/calidad.md)).
+- **Despliegue (v1.0):** instalación con Docker Compose detrás de Nginx con HTTPS (ver
+  [Producción con Docker Compose](#producción-con-docker-compose)).
 
-## Despliegue con Docker Compose
+## Estado y verificación
 
-Levanta la PWA (Nginx), el backend, el simulador, SQL Server y Mosquitto. Solo Nginx publica puertos: 443 para HTTPS
-y 80, que solo redirige a HTTPS.
+El prototipo se construyó en cinco versiones, cada una publicada con su etiqueta en Git y verificada antes de pasar
+a la siguiente. La fase 0 (v0.0) armó el esqueleto de punta a punta: una muestra del simulador viaja por MQTT con
+TLS, el backend la guarda y la PWA la recibe sin recargar. El incremento 1 (v0.1) agregó la identidad, el hogar y
+los equipos. Sus pruebas de punta a punta comprueban el registro, la sesión al recargar, que una cuenta no vea los
+equipos de otra (CP-10) y el panel del administrador (CP-18). El incremento 2 (v0.2) incorporó la medición, la
+consulta, el modo sin conexión y la simulación acelerada. Se verificó que el sistema se recupera tras reiniciar el
+broker (CP-16) y que 1 kW durante 3600 s virtuales da 1 kWh en las cuatro velocidades (CP-19). En la prueba de
+carga (CP-12), el p95 de las consultas fue de 8 ms con cinco sesiones y 3 110 400 muestras. El incremento 3 (v0.3)
+sumó las decisiones y el control. En diez repeticiones de CP-13, la alerta por límite apareció en la PWA entre 29 y
+372 ms, lejos del máximo de 10 s.
 
-```bash
-cp .env.example .env                              # cambie las contraseñas y JWT_KEY (SQL_PASSWORD = SQL_SA_PASSWORD)
-bash infrastructure/certs/generate-dev-certs.sh   # CA local y certificados del broker y de Nginx
-docker compose up -d --build --wait
-```
+La fase de cierre (v1.0) empaquetó el sistema y midió su calidad:
 
-La PWA queda en `https://localhost`. Para que el navegador confíe en ella, importe
-`infrastructure/certs/out/ca.crt` como autoridad de confianza. `HTTPS_PORT` y `HTTP_PORT` del `.env` cambian los
-puertos publicados. Mientras `SQL_USER` sea `sa`, `SQL_PASSWORD` debe coincidir con
-`SQL_SA_PASSWORD`. Fuera de Development, el backend no arranca con la clave JWT ni con la `ADMIN_PASSWORD` de
-ejemplo. Las contraseñas de ejemplo de SQL y MQTT no se rechazan automáticamente, así que también deben cambiarse.
-El administrador inicial se toma de `ADMIN_EMAIL` y `ADMIN_PASSWORD`. Los datos viven en volúmenes con nombre, de modo que
-`docker compose down` sin `-v` los conserva.
+- **Despliegue.** Docker Compose levanta los cinco servicios. Nginx sirve la PWA por HTTPS y enruta `/api` y
+  `/hubs` al backend; el simulador, SQL Server y Mosquitto se comunican solo por redes internas.
+- **Instalación desde un clon limpio (CP-24): aprobada.** El script `infrastructure/scripts/verify-cp24.sh`
+  comprueba salud, migraciones, TLS, puertos publicados, rutas de Nginx, HSTS y el WebSocket del hub por WSS.
+  También verifica que los datos se conserven al reiniciar. La última ejecución aprobada fue sobre el commit
+  `cac28a5` ([resultado](docs/procedimientos/cp24-instalacion.md)).
+- **Reapertura sin conexión (RNF-12).** Si no hay red o el servidor no responde, `/login` ofrece «Ver información
+  guardada (solo lectura)». El modo muestra solo Inicio y Consumo, sin acciones ni consultas al servidor, y un
+  rechazo de la sesión (401) borra la copia (H-032).
+- **Calidad medida** ([detalle](docs/calidad.md)):
+  - La cobertura de líneas del dominio es de 91,3 %, y la integración continua falla si baja del 80 %.
+  - OWASP ZAP no reporta hallazgos de riesgo medio ni alto después de endurecer la CSP.
+  - Lighthouse, en emulación móvil, da 100 de rendimiento y 100 de accesibilidad en `/login`, y 92 y 100 en Inicio.
 
-Para comprobar la instalación de punta a punta desde un clon limpio, ejecute
-`bash infrastructure/scripts/verify-cp24.sh`. El resultado registrado está en
-[`docs/procedimientos/cp24-instalacion.md`](docs/procedimientos/cp24-instalacion.md).
+**Verificación final de v1.0** ([registro](docs/calidad.md#verificación-final-de-v10)). Pasaron las 444 pruebas
+del backend, las 81 del simulador y las 144 de la PWA, y la integración continua quedó en verde. De las 12 pruebas
+de punta a punta, 11 pasaron en la corrida completa. La que falló, «la sesión se conserva al recargar», coincidió
+con el primer arranque del servidor de desarrollo después de limpiar su caché. Al repetir tres veces las pruebas de
+ese incremento, pasaron las 12 ejecuciones.
+
+En la [matriz de trazabilidad](docs/trazabilidad.md), 46 requerimientos figuran como cubiertos y 4 como parciales,
+porque dependen de pruebas que no se pueden automatizar:
+
+- **RNF-03, RNF-11 y RNF-12 (CP-23).** Falta la sesión con tres personas externas, la revisión manual de contraste
+  y la instalación de la PWA en Chrome de computadora y de Android.
+- **RNF-14.** Falta la ejecución continua de 24 h, que requiere un equipo dedicado durante un día.
+
+Ambos procedimientos están listos en [`docs/procedimientos/`](docs/procedimientos/).
 
 ## Requisitos
 
@@ -83,58 +103,166 @@ Para comprobar la instalación de punta a punta desde un clon limpio, ejecute
 - Python 3.12
 - OpenSSL y Bash (incluidos en Git for Windows)
 
+Los comandos usan Bash (Git Bash en Windows) y se ejecutan desde la raíz del repositorio. Para producción solo
+hacen falta Docker, Bash y OpenSSL. La verificación desde un clon limpio (`verify-cp24.sh`) usa además Git, curl y
+Python 3.10 o posterior.
+
 ## Desarrollo local
 
-En desarrollo solo la infraestructura (SQL Server y Mosquitto) corre en Docker; el backend, el simulador y la
-PWA corren directamente para depurarlos con comodidad. Los comandos usan Bash (Git Bash en Windows).
+En desarrollo, solo la infraestructura (SQL Server y Mosquitto) corre en Docker. El backend, el simulador y la PWA
+corren directamente en el equipo para poder depurarlos.
 
-### 1. Configuración y certificados (una sola vez)
+### Levantar (primera vez)
+
+1. Crear la configuración y los certificados:
+
+   ```bash
+   cp .env.example .env                              # cambie las contraseñas: las de ejemplo son públicas
+   bash infrastructure/certs/generate-dev-certs.sh   # CA local y certificados (infrastructure/certs/out/)
+   dotnet dev-certs https --trust                    # certificado HTTPS de desarrollo del backend
+   ```
+
+2. Levantar la infraestructura y comprobarla:
+
+   ```bash
+   docker compose -f docker-compose.dev.yml --env-file .env up -d --wait   # espera a que queden en marcha
+   bash infrastructure/scripts/verify-dev-infra.sh   # SQL, TLS, autenticación y ACL del broker
+   ```
+
+3. Arrancar la aplicación, con una terminal por componente:
+
+   ```bash
+   # Terminal 1, backend: crea la base, aplica las migraciones y la semilla del hogar demo; https://localhost:5001
+   dotnet run --project backend/src/HomeEnergy.Api --launch-profile https
+
+   # Terminal 2, simulador: un sensor virtual por equipo registrado, una muestra cada 5 s
+   cd simulator
+   py -3.12 -m venv .venv                     # Linux/macOS: python3.12 -m venv .venv
+   .venv/Scripts/python -m pip install -e ".[dev]"
+   .venv/Scripts/python -m home_energy_sim
+
+   # Terminal 3, PWA: http://localhost:4200 (proxy de /api y /hubs al backend)
+   cd frontend && npm ci && npm start
+   ```
+
+4. Comprobar: `https://localhost:5001/api/v1/health` responde `{"sql":"ok","mqtt":"conectado",...}` y la PWA abre
+   en `http://localhost:4200`.
+
+Cuentas de desarrollo: el administrador usa `ADMIN_EMAIL` y `ADMIN_PASSWORD` del `.env`, y la cuenta del hogar
+demo es `demo@local.test` con `DEMO_PASSWORD`. Los correos de recuperación se escriben en `.mailbox/` (H-002), y
+las cuentas nuevas se crean desde `/register`. En Linux o macOS, use `.venv/bin/python` en lugar de
+`.venv/Scripts/python`.
+
+### Levantar (las siguientes veces)
+
+La configuración, los certificados, el entorno de Python y las dependencias de Node ya existen. Basta con levantar
+la infraestructura y arrancar los tres componentes:
 
 ```bash
-cp .env.example .env                              # cambie las contraseñas: las de ejemplo son públicas
-bash infrastructure/certs/generate-dev-certs.sh   # CA local y certificado del broker (infrastructure/certs/out/)
-dotnet dev-certs https --trust                    # certificado HTTPS de desarrollo del backend
+docker compose -f docker-compose.dev.yml --env-file .env up -d --wait
+dotnet run --project backend/src/HomeEnergy.Api --launch-profile https   # terminal 1
+cd simulator && .venv/Scripts/python -m home_energy_sim                    # terminal 2
+cd frontend && npm start                                                  # terminal 3
 ```
 
-### 2. Infraestructura
+### Detener
+
+1. Detener la PWA, el simulador y el backend con `Ctrl+C` en sus terminales.
+2. Bajar la infraestructura. Las bases de datos y los datos del broker se conservan en sus volúmenes:
+
+   ```bash
+   docker compose -f docker-compose.dev.yml --env-file .env down
+   ```
+
+3. Solo si se quiere empezar de cero, porque **borra la base de desarrollo y los datos del broker**:
+
+   ```bash
+   docker compose -f docker-compose.dev.yml --env-file .env down -v
+   ```
+
+## Producción con Docker Compose
+
+Compose levanta la PWA (Nginx), el backend, el simulador, SQL Server y Mosquitto con imágenes construidas desde el
+repositorio. Solo Nginx publica puertos: 443 para HTTPS y 80, que únicamente redirige a HTTPS. Las migraciones se
+aplican solas al arrancar el backend, y los datos viven en volúmenes con nombre. Este despliegue (proyecto
+`home-energy`) es independiente del de desarrollo (`home-energy-dev`).
+
+### Levantar
+
+1. Crear la configuración:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   - Cambie todas las contraseñas y `JWT_KEY`.
+   - Mientras `SQL_USER` sea `sa`, `SQL_PASSWORD` debe coincidir con `SQL_SA_PASSWORD`.
+   - Fuera de Development, el backend no arranca con la `JWT_KEY` ni con la `ADMIN_PASSWORD` de ejemplo. Las
+     contraseñas de ejemplo de SQL y MQTT no se rechazan automáticamente, así que también deben cambiarse.
+   - El administrador inicial se crea con `ADMIN_EMAIL` y `ADMIN_PASSWORD`.
+   - `HTTPS_PORT` y `HTTP_PORT` cambian los puertos publicados (443 y 80 por defecto).
+   - `HSTS_MAX_AGE` vale 0 en `localhost`. Un valor mayor obligaría al navegador a usar HTTPS también en
+     `http://localhost:4200` del desarrollo. En un dominio real use 31536000.
+
+2. Generar los certificados:
+
+   ```bash
+   bash infrastructure/certs/generate-dev-certs.sh   # CA local y certificados del broker y de Nginx
+   ```
+
+   Para que el navegador confíe en la PWA, importe `infrastructure/certs/out/ca.crt` como autoridad de confianza.
+   En un servidor real, reemplace `web.crt` y `web.key` por certificados de una autoridad reconocida.
+
+3. Construir las imágenes y levantar los cinco servicios. El comando espera a que todos queden en marcha y a que
+   los que tienen comprobación de salud (backend, PWA, SQL Server y Mosquitto) estén sanos:
+
+   ```bash
+   docker compose up -d --build --wait
+   ```
+
+### Comprobar
 
 ```bash
-docker compose -f docker-compose.dev.yml --env-file .env up -d --wait   # espera a que estén sanos
-bash infrastructure/scripts/verify-dev-infra.sh   # SQL, TLS, autenticación y ACL del broker
+docker compose ps                                  # backend, frontend, sqlserver y mqtt healthy; simulator running
+curl --cacert infrastructure/certs/out/ca.crt https://localhost/api/v1/health   # {"sql":"ok","mqtt":"conectado",...}
+docker compose logs -f backend                     # registros de un servicio (Ctrl+C para salir)
 ```
 
-### 3. Aplicación (una terminal por componente, cada una desde la raíz del repositorio)
+En Windows, el `curl` del sistema necesita además `--ssl-no-revoke`, porque la CA local no publica una lista de
+revocación. La PWA queda en `https://localhost`; si cambió `HTTPS_PORT`, agregue el puerto a la dirección (por
+ejemplo, `https://localhost:8443`), también en el comando anterior. Para verificar toda la instalación desde un clon limpio, ejecute
+`bash infrastructure/scripts/verify-cp24.sh` ([resultado registrado](docs/procedimientos/cp24-instalacion.md)).
+
+### Actualizar a una versión nueva
 
 ```bash
-# Backend: crea la base, aplica las migraciones y la semilla del hogar demo; https://localhost:5001
-dotnet run --project backend/src/HomeEnergy.Api --launch-profile https
-
-# Simulador: un sensor virtual por equipo registrado (inventario por MQTT), una muestra cada 5 s
-cd simulator
-py -3.12 -m venv .venv                     # Linux/macOS: python3.12 -m venv .venv
-.venv/Scripts/python -m pip install -e ".[dev]"
-.venv/Scripts/python -m home_energy_sim
-
-# PWA: http://localhost:4200 (proxy de /api y /hubs al backend)
-cd frontend && npm ci && npm start
+git pull
+docker compose up -d --build --wait   # reconstruye las imágenes; las migraciones nuevas se aplican al arrancar
 ```
 
-Cuentas de desarrollo: el administrador usa `ADMIN_EMAIL`/`ADMIN_PASSWORD` del `.env` y la cuenta del hogar demo es
-`demo@local.test` con `DEMO_PASSWORD`. Los correos de recuperación se escriben en `.mailbox/` (H-002). Las cuentas
-nuevas se crean desde `/register`.
+### Detener
 
-`GET https://localhost:5001/api/v1/health` responde `{"sql":"ok","mqtt":"conectado",...}` cuando todo está
-arriba. En Linux o macOS, use `.venv/bin/python` en lugar de `.venv/Scripts/python`.
+```bash
+docker compose stop      # detiene los servicios sin borrar los contenedores; vuelven con «docker compose start»
+docker compose down      # elimina los contenedores y las redes; los volúmenes (cuentas, equipos, mediciones) se conservan
+```
 
-### Pruebas
+Solo para desinstalar por completo, porque **borra la base de datos, los datos del broker y el buzón de correos**:
+
+```bash
+docker compose down -v
+```
+
+## Pruebas
 
 | Suite | Comando | Requiere |
 |-------|---------|----------|
 | Backend (unitarias e integración) | `dotnet test --solution backend/HomeEnergy.slnx` | Docker (Testcontainers) |
 | Simulador | `cd simulator && .venv/Scripts/python -m pytest` | — |
 | PWA | `cd frontend && npx ng test --watch=false` | — |
-| Punta a punta | `cd tests/e2e && npm ci && npx playwright install chromium && npx playwright test` | Infraestructura arriba y `.env` (incluidas las cuentas); arranca backend, PWA y simulador si no están corriendo |
+| Punta a punta | `cd tests/e2e && npm ci && npx playwright install chromium && npx playwright test` | Infraestructura de desarrollo arriba y `.env` (incluidas las cuentas); arranca backend, PWA y simulador si no están corriendo |
 | Rendimiento (CP-12) | `node tests/load/cp12.mjs` | Infraestructura y backend arriba; ver [`tests/load/README.md`](tests/load/README.md) |
+| Instalación (CP-24) | `bash infrastructure/scripts/verify-cp24.sh` | Docker, Git, OpenSSL, curl y Python 3.10+; usa los puertos 8443 y 8081 |
 
 La integración continua (`.github/workflows/ci.yml`) ejecuta las tres primeras en cada push y falla si la cobertura
 de líneas del dominio (`HomeEnergy.Modules/*/BusinessLogic`, unitarias e integración juntas) baja del 80 %
@@ -150,8 +278,10 @@ Notas sobre las pruebas punta a punta:
   Playwright.
 - Si el repositorio está en una carpeta sincronizada (OneDrive), `--output <carpeta fuera de la sincronización>`
   evita que Playwright falle al borrar `test-results`.
-- Procedimientos: instalación desde un clon limpio (CP-24) en
-  [`docs/procedimientos/cp24-instalacion.md`](docs/procedimientos/cp24-instalacion.md), fiabilidad de 24 h (RNF-14) en
-  [`docs/procedimientos/rnf14-fiabilidad-24h.md`](docs/procedimientos/rnf14-fiabilidad-24h.md), y usabilidad,
-  compatibilidad y Lighthouse (CP-23) en
+
+Procedimientos que requieren personas, dispositivos o un día completo:
+
+- Usabilidad, compatibilidad e instalación (CP-23):
   [`docs/procedimientos/cp23-usabilidad-compatibilidad.md`](docs/procedimientos/cp23-usabilidad-compatibilidad.md).
+- Fiabilidad de 24 h (RNF-14):
+  [`docs/procedimientos/rnf14-fiabilidad-24h.md`](docs/procedimientos/rnf14-fiabilidad-24h.md).
