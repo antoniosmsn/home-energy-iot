@@ -50,9 +50,10 @@ export class CacheLecturaService implements OnDestroy {
   /**
    * Consulta el servidor y, solo si responde, sustituye la copia. Si falla devuelve la copia de la cuenta marcada como
    * desactualizada; sin copia, propaga el error. Si la sesión cambió mientras se consultaba, la respuesta es de la
-   * cuenta anterior: no se guarda ni se devuelve.
+   * cuenta anterior: no se guarda ni se devuelve. `guardarSi` permite a quien consulta descartar una respuesta que ya no
+   * le sirve (p. ej. una consulta más nueva terminó antes): se devuelve pero no sustituye la copia.
    */
-  async consultar<T>(clave: string, fn: () => Promise<T>): Promise<Lectura<T>> {
+  async consultar<T>(clave: string, fn: () => Promise<T>, guardarSi: () => boolean = () => true): Promise<Lectura<T>> {
     const generacion = this.auth.generacion;
     const vigente = () => {
       if (this.auth.generacion !== generacion) throw new Error('La sesión cambió durante la consulta.');
@@ -60,7 +61,7 @@ export class CacheLecturaService implements OnDestroy {
     try {
       const valor = await fn();
       vigente();
-      const copia = this.guardar(clave, valor) ?? { valor, guardadoUtc: new Date().toISOString(), desactualizada: false };
+      const copia = (guardarSi() ? this.guardar(clave, valor) : null) ?? { valor, guardadoUtc: new Date().toISOString(), desactualizada: false };
       return { ...copia, guardada: false };
     } catch (e) {
       vigente();

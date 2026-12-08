@@ -1,4 +1,5 @@
 import { provideHttpClient } from '@angular/common/http';
+import { vi } from 'vitest';
 import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
@@ -19,6 +20,7 @@ class FakeRealtime {
   readonly resumen = signal<(Copia<ResumenActual> & { guardada: boolean }) | null>(null);
   readonly estadosSensor = signal<ReadonlyMap<number, string>>(new Map());
   start = () => Promise.resolve();
+  asegurarAlDia = vi.fn(() => Promise.resolve());
 }
 
 const equipo = (id: number, nombre: string, extra: Partial<ConsumoDispositivoActual> = {}): ConsumoDispositivoActual => ({
@@ -138,6 +140,11 @@ describe('InicioComponent (RF-12, RF-15, RF-26)', () => {
 
     expect(t(el, 'estado-conexion')).toContain('Sin conexión');
     expect(el.querySelector('[data-testid="potencia-total"]')).toBeNull();
+  });
+
+  it('al entrar pide el resumen actual aunque la conexión ya estuviera abierta (un equipo recién agregado aparece)', async () => {
+    await render();
+    expect(rt.asegurarAlDia).toHaveBeenCalled();
   });
 
   it('sin equipos invita a agregar el primero', async () => {

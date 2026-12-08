@@ -1,8 +1,9 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ComparacionConsumo, ConsumoApi, HistorialConsumo, Periodo } from '../../core/api/consumo.api';
 import { fechaLocalCR, formatearEnergiaKWh, formatearFechaCR, formatearPorcentaje } from '../../core/format/formato-cr';
 import { CacheLecturaService, Lectura } from '../../core/offline/cache-lectura.service';
+import { ConectividadService } from '../../core/offline/conectividad.service';
 import { BarrasComponent } from '../../shared/barras.component';
 import { IconoComponent } from '../../shared/icono.component';
 import { RELOJ } from '../../shared/reloj';
@@ -132,6 +133,17 @@ export class ConsumoComponent implements OnInit {
   protected readonly historial = computed(() => this.lecturaHistorial()?.valor ?? null);
   protected readonly comparacion = computed(() => this.lecturaComparacion()?.valor ?? null);
   private consulta = 0;
+  private readonly enLinea = inject(ConectividadService).enLinea;
+  private estabaEnLinea = this.enLinea();
+
+  constructor() {
+    // Al volver la red se consulta de nuevo: la copia guardada se sustituye solo con una respuesta válida (RF-27).
+    effect(() => {
+      const ahora = this.enLinea();
+      if (ahora && !this.estabaEnLinea) untracked(() => void this.cargar());
+      this.estabaEnLinea = ahora;
+    });
+  }
 
   protected readonly guardada = computed(() => {
     const g = [this.lecturaHistorial(), this.lecturaComparacion()].find((l) => l?.guardada);

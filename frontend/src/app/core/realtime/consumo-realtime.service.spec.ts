@@ -135,4 +135,34 @@ describe('ConsumoRealtimeService al reconectar (RF-15, RF-27)', () => {
     expect(s.resumen()?.valor.dispositivos.map((d) => d.id)).toEqual([1]);
     expect(s.lecturas().map((l) => l.potenciaW)).toEqual([200]);
   });
+
+  it('la respuesta vieja de dos sincronizaciones cruzadas tampoco reemplaza la copia guardada', async () => {
+    const { AuthService } = await import('../auth/auth.service');
+    localStorage.clear();
+    const respuestas: ((r: unknown) => void)[] = [];
+    const s = await servicio(() => new Promise((r) => respuestas.push(r)));
+    TestBed.inject(AuthService).establecer({ accessToken: `x.${btoa('{"sub":"1"}')}.y`, expiresUtc: new Date(Date.now() + 600_000).toISOString(), rol: 'UsuarioHogar', hogarId: 1 });
+
+    const primera = s.sincronizar();
+    const segunda = s.sincronizar();
+    respuestas[1](resumen(200, '2026-12-07T18:00:20Z'));
+    await segunda;
+    respuestas[0]({ ...resumen(null, null, 'desconectado'), dispositivos: [] });
+    await primera;
+
+    const { CacheLecturaService } = await import('../offline/cache-lectura.service');
+    expect(TestBed.inject(CacheLecturaService).leer<{ dispositivos: unknown[] }>('resumen')?.valor.dispositivos).toHaveLength(1);
+  });
+
+  it('avisa cada estado de sensor aplicado y no los que descarta', async () => {
+    const s = await servicio(() => Promise.resolve(resumen(null, null)));
+    await s.sincronizar();
+    const avisos: string[] = [];
+    s.cambiosSensor$.subscribe((e) => avisos.push(e.estadoSensor));
+
+    s.recibirEstadoSensor({ dispositivoId: 1, estadoSensor: 'desconectado', revision: 3, contexto: 'normal', desdeUtc: '2026-12-07T18:00:20Z' });
+    s.recibirEstadoSensor({ dispositivoId: 1, estadoSensor: 'activo', revision: 3, contexto: 'normal', desdeUtc: '2026-12-07T18:00:15Z' });
+
+    expect(avisos).toEqual(['desconectado']);
+  });
 });

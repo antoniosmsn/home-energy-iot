@@ -2,6 +2,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { vi } from 'vitest';
+import { signal } from '@angular/core';
+import { ConectividadService } from '../../core/offline/conectividad.service';
 import { ComparacionConsumo, ConsumoApi, HistorialConsumo } from '../../core/api/consumo.api';
 import { RELOJ } from '../../shared/reloj';
 import { esperar } from '../../shared/pruebas';
@@ -31,6 +33,7 @@ const comparacion: ComparacionConsumo = {
 };
 
 describe('ConsumoComponent (RF-13, RF-14, RF-28)', () => {
+  let enLinea: ReturnType<typeof signal<boolean>>;
   let api: { historial: ReturnType<typeof vi.fn>; comparacion: ReturnType<typeof vi.fn> };
 
   async function render(): Promise<HTMLElement> {
@@ -44,13 +47,14 @@ describe('ConsumoComponent (RF-13, RF-14, RF-28)', () => {
 
   beforeEach(() => {
     localStorage.clear();
+    enLinea = signal(true);
     api = {
       historial: vi.fn((p: 'day' | 'month') => Promise.resolve(historial(p))),
       comparacion: vi.fn(() => Promise.resolve(comparacion)),
     };
     TestBed.configureTestingModule({
       imports: [ConsumoComponent],
-      providers: [provideRouter([]), provideHttpClient(), { provide: ConsumoApi, useValue: api }, { provide: RELOJ, useValue: () => AHORA }],
+      providers: [provideRouter([]), provideHttpClient(), { provide: ConsumoApi, useValue: api }, { provide: RELOJ, useValue: () => AHORA }, { provide: ConectividadService, useValue: { enLinea } }],
     });
   });
 
@@ -105,5 +109,21 @@ describe('ConsumoComponent (RF-13, RF-14, RF-28)', () => {
 
     expect(el.querySelector('[data-testid="copia-guardada"]')?.textContent).toContain('Información guardada · última actualización');
     expect(el.querySelector('[data-testid="total"]')?.textContent).toContain('2,5 kWh');
+  });
+
+  it('al volver la conexión vuelve a consultar y sustituye la copia', async () => {
+    const f = TestBed.createComponent(ConsumoComponent);
+    f.detectChanges();
+    await esperar();
+    enLinea.set(false);
+    f.detectChanges();
+    await esperar();
+    const antes = api.historial.mock.calls.length;
+
+    enLinea.set(true);
+    f.detectChanges();
+    await esperar();
+
+    expect(api.historial.mock.calls.length).toBe(antes + 1);
   });
 });

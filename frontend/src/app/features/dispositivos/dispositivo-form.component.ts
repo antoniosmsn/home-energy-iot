@@ -8,6 +8,8 @@ import { ProblemaApi, leerProblema } from '../../core/api/problema';
 import { formatearFechaCR, formatearNumero } from '../../core/format/formato-cr';
 import { IconoComponent } from '../../shared/icono.component';
 import { ConectividadService } from '../../core/offline/conectividad.service';
+import { ConsumoRealtimeService } from '../../core/realtime/consumo-realtime.service';
+import { EscenarioComponent } from './escenario.component';
 import { estadoSensor } from './estado-sensor';
 
 const PERIODOS = /^\s*\d{2}:\d{2}-\d{2}:\d{2}(\s*,\s*\d{2}:\d{2}-\d{2}:\d{2})*\s*$/;
@@ -19,7 +21,7 @@ type Campo = 'nombre' | 'tipoId' | 'habitacion' | 'perfil.potenciaBaseW' | 'perf
  */
 @Component({
   selector: 'app-dispositivo-form',
-  imports: [ReactiveFormsModule, RouterLink, IconoComponent],
+  imports: [ReactiveFormsModule, RouterLink, IconoComponent, EscenarioComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <a routerLink="/devices" class="btn-texto -ml-2"><app-icono nombre="atras" [tamano]="18" />Equipos</a>
@@ -33,14 +35,10 @@ type Campo = 'nombre' | 'tipoId' | 'habitacion' | 'perfil.potenciaBaseW' | 'perf
       <h1 class="titulo-pagina mt-2">{{ id() ? (equipo()?.nombre ?? 'Equipo') : 'Agregar equipo' }}</h1>
 
       @if (equipo(); as e) {
-        <dl class="panel mt-6 grid grid-cols-2 gap-x-6 gap-y-4 p-5 sm:grid-cols-3">
+        <dl class="panel mt-6 grid grid-cols-2 gap-x-6 gap-y-4 p-5 sm:grid-cols-4">
           <div>
             <dt class="text-xs font-medium text-slate-600">Sensor</dt>
             <dd class="mt-1"><span class="rounded-full px-2 py-0.5 text-xs font-medium" [class]="sensor(e.estadoSensor).clase">{{ sensor(e.estadoSensor).texto }}</span></dd>
-          </div>
-          <div>
-            <dt class="text-xs font-medium text-slate-600">Escenario de simulación</dt>
-            <dd class="mt-1 text-sm" data-testid="escenario">{{ escenario(e.perfil.escenario) }}</dd>
           </div>
           <div>
             <dt class="text-xs font-medium text-slate-600">Última lectura</dt>
@@ -55,6 +53,9 @@ type Campo = 'nombre' | 'tipoId' | 'habitacion' | 'perfil.potenciaBaseW' | 'perf
             <dd class="mt-1 text-sm">{{ e.protegido ? 'No disponible (equipo protegido)' : e.controlable ? (e.controlRemotoHabilitado ? 'Habilitado' : 'Deshabilitado') : 'No admite' }}</dd>
           </div>
         </dl>
+        <div class="mt-4">
+          <app-escenario [equipo]="e" (actualizado)="escenarioAplicado($event)" />
+        </div>
       }
 
       @if (problema(); as p) {
@@ -228,9 +229,14 @@ export class DispositivoFormComponent {
   protected readonly perfilVisible = computed(() => this.perfilObligatorio() || this.personalizar());
 
   protected readonly sensor = estadoSensor;
+  /** El cambio de escenario sube la revisión y deja el sensor pendiente hasta que el simulador lo confirme (RF-32). */
+  protected escenarioAplicado(p: { escenario: string; revision: number; potenciaBaseW: number; variacionPct: number; periodosUso: string }): void {
+    const e = this.equipo();
+    if (e) this.equipo.set({ ...e, revision: p.revision, estadoSensor: 'pendiente', perfil: { ...e.perfil, escenario: p.escenario } });
+  }
+
   /** Sin conexión no se edita (RF-27). */
   protected readonly enLinea = inject(ConectividadService).enLinea;
-  protected readonly escenario = (e: string) => (({ normal: 'Normal', elevado: 'Consumo elevado', desconectado: 'Sensor desconectado' }) as Record<string, string>)[e] ?? e;
   protected readonly fecha = formatearFechaCR;
   protected readonly numero = formatearNumero;
 
@@ -238,6 +244,13 @@ export class DispositivoFormComponent {
     inject(ActivatedRoute)
       .paramMap.pipe(takeUntilDestroyed())
       .subscribe((p) => void this.cargar(Number(p.get('id')) || null));
+    // Un aviso del sensor con la revisión vigente (o más nueva) confirma el cambio de escenario sin recargar.
+    inject(ConsumoRealtimeService)
+      .cambiosSensor$.pipe(takeUntilDestroyed())
+      .subscribe((ev) => {
+        const e = this.equipo();
+        if (e && ev.dispositivoId === e.dispositivoId && ev.revision >= e.revision) this.equipo.set({ ...e, estadoSensor: ev.estadoSensor });
+      });
   }
 
   private async cargar(id: number | null): Promise<void> {

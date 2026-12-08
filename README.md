@@ -22,6 +22,22 @@ aplicación. El paper es la especificación; cada desviación o vacío está en
 | Simulador | Python 3.12, asyncio, Paho MQTT | `simulator/` |
 | Mensajería | Eclipse Mosquitto (MQTT 5, TLS, ACL) | `infrastructure/mosquitto/` |
 
+## Qué hace (v0.2)
+
+- **Cuenta y equipos (v0.1):** registro con aviso de privacidad, inicio de sesión, recuperación de contraseña,
+  alta, edición y baja de equipos, y panel de administración del catálogo y las cuentas.
+- **Medición (v0.2):** cada equipo registrado tiene un sensor virtual en el simulador, que se crea, cambia y
+  elimina en caliente. El backend integra cada intervalo en kWh y marca «Desconectado» un sensor sin muestras
+  durante 15 s.
+- **Consulta (v0.2):**
+  - *Inicio:* la potencia actual por equipo y del hogar, en tiempo real por SignalR, y la energía de hoy.
+  - *Consumo:* el historial diario y mensual con un gráfico accesible y la comparación entre equipos.
+  - *Detalle del equipo:* el escenario de simulación (normal, elevado o desconectado).
+- **Sin conexión (v0.2):** la PWA muestra la última copia guardada de la cuenta y la marca como tal; al volver la
+  conexión la sustituye (H-022).
+- **Simulación acelerada (v0.2):** demostraciones de hasta seis equipos a 1×, 60×, 360× o 1440× (RF-35), con un
+  reloj virtual y datos aislados del consumo normal (H-020).
+
 ## Requisitos
 
 - Docker (Docker Desktop en Windows)
@@ -56,7 +72,7 @@ bash infrastructure/scripts/verify-dev-infra.sh   # SQL, TLS, autenticación y A
 # Backend: crea la base, aplica las migraciones y la semilla del hogar demo; https://localhost:5001
 dotnet run --project backend/src/HomeEnergy.Api --launch-profile https
 
-# Simulador: una muestra del dispositivo demo cada 5 s
+# Simulador: un sensor virtual por equipo registrado (inventario por MQTT), una muestra cada 5 s
 cd simulator
 py -3.12 -m venv .venv                     # Linux/macOS: python3.12 -m venv .venv
 .venv/Scripts/python -m pip install -e ".[dev]"
@@ -81,5 +97,14 @@ arriba. En Linux o macOS, use `.venv/bin/python` en lugar de `.venv/Scripts/pyth
 | Simulador | `cd simulator && .venv/Scripts/python -m pytest` | — |
 | PWA | `cd frontend && npx ng test --watch=false` | — |
 | Punta a punta | `cd tests/e2e && npm ci && npx playwright install chromium && npx playwright test` | Infraestructura arriba y `.env` (incluidas las cuentas); arranca backend, PWA y simulador si no están corriendo |
+| Rendimiento (CP-12) | `node tests/load/cp12.mjs` | Infraestructura y backend arriba; ver [`tests/load/README.md`](tests/load/README.md) |
 
 La integración continua (`.github/workflows/ci.yml`) ejecuta las tres primeras en cada push.
+
+Notas sobre las pruebas punta a punta:
+
+- Corren en serie (`workers: 1`) porque comparten el simulador y el broker reales, y la prueba de CP-16 reinicia el
+  broker.
+- `SQL_DATABASE=<base>` antes del comando usa otra base que la del `.env`, sin tocar la de desarrollo.
+- La prueba de fiabilidad de 24 h (RNF-14) es manual: ver
+  [`docs/procedimientos/rnf14-fiabilidad-24h.md`](docs/procedimientos/rnf14-fiabilidad-24h.md).

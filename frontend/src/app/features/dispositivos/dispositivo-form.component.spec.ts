@@ -115,4 +115,43 @@ describe('DispositivoFormComponent (detalle)', () => {
     await esperar();
     expect(http.expectOne({ method: 'PUT', url: '/api/v1/devices/2' }).request.body.revision).toBe(3);
   });
+
+  it('tras cambiar el escenario muestra «Pendiente» y pasa a «Activo» con el aviso del sensor de la revisión nueva', async () => {
+    const { RouterTestingHarness } = await import('@angular/router/testing');
+    const { ConsumoRealtimeService } = await import('../../core/realtime/consumo-realtime.service');
+    TestBed.configureTestingModule({
+      providers: [provideRouter([{ path: 'devices/:id', component: DispositivoFormComponent }]), provideHttpClient(), provideHttpClientTesting()],
+    });
+    const http = TestBed.inject(HttpTestingController);
+    const realtime = TestBed.inject(ConsumoRealtimeService);
+    const harness = await RouterTestingHarness.create();
+    const nav = harness.navigateByUrl('/devices/1');
+    await esperar();
+    http.expectOne('/api/v1/device-types').flush(tipos);
+    http.expectOne('/api/v1/devices/1').flush(detalle(1, 'Refri'));
+    await nav;
+    await esperar();
+    harness.detectChanges();
+    const el = harness.routeNativeElement!;
+
+    (el.querySelector('#escenario') as HTMLSelectElement).value = 'elevado';
+    el.querySelector('#escenario')!.dispatchEvent(new Event('change'));
+    harness.detectChanges();
+    (el.querySelector('[data-testid="aplicar-escenario"]') as HTMLButtonElement).click();
+    await esperar();
+    http.expectOne({ method: 'PUT', url: '/api/v1/devices/1/profile' }).flush({ revision: 4 });
+    await esperar();
+    harness.detectChanges();
+    expect(el.textContent).toContain('Pendiente');
+
+    // Un aviso de la revisión anterior no cuenta como confirmación del cambio.
+    realtime.recibirEstadoSensor({ dispositivoId: 1, estadoSensor: 'activo', revision: 3, contexto: 'normal', desdeUtc: new Date().toISOString() });
+    harness.detectChanges();
+    expect(el.textContent).toContain('Pendiente');
+
+    realtime.recibirEstadoSensor({ dispositivoId: 1, estadoSensor: 'activo', revision: 4, contexto: 'normal', desdeUtc: new Date(Date.now() + 1000).toISOString() });
+    harness.detectChanges();
+    expect(el.textContent).not.toContain('Pendiente');
+    expect(el.textContent).toContain('Activo');
+  });
 });

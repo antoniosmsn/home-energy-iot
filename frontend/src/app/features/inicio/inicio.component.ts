@@ -233,7 +233,7 @@ export class InicioComponent implements OnInit {
   }
 
   async ngOnInit(): Promise<void> {
-    const inicio = this.realtime.start();
+    const inicio = this.realtime.asegurarAlDia();
     const hoy = fechaLocalCR(this.reloj());
     try {
       this.dia.set((await this.cache.consultar(`historial:normal:day:${hoy}`, () => this.api.historial('day', hoy, null))).valor);

@@ -19,6 +19,8 @@ export default defineConfig({
     timezoneId: 'America/Costa_Rica',
     trace: 'retain-on-failure',
   },
+  // El reinicio del broker (incremento2.spec.ts) afectaría a pruebas en paralelo.
+  workers: 1,
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
     {

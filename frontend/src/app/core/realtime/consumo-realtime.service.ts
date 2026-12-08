@@ -67,6 +67,9 @@ export class ConsumoRealtimeService implements OnDestroy {
   readonly estadosSensor = computed(() => new Map([...this.sensores()].map(([id, s]) => [id, s.estado])) as ReadonlyMap<number, string>);
   private readonly simulacion = new Subject<EstadoSimulacionCambiado>();
   readonly estadosSimulacion$ = this.simulacion.asObservable();
+  private readonly sensor = new Subject<EstadoSensorCambiado>();
+  /** Cada estado de sensor del contexto normal que se aplicó (los descartados por viejos no se avisan). */
+  readonly cambiosSensor$ = this.sensor.asObservable();
 
   private connection?: HubConnection;
   private activo = false;
@@ -93,6 +96,11 @@ export class ConsumoRealtimeService implements OnDestroy {
     window.addEventListener('online', this.alVolver);
     this.connection = this.crearConexion();
     await this.conectar();
+  }
+
+  /** Arranca la conexión o, si ya estaba abierta, vuelve a pedir el resumen (p. ej. tras agregar un equipo). */
+  asegurarAlDia(): Promise<void> {
+    return this.activo ? this.sincronizar() : this.start();
   }
 
   /** Detiene la conexión y olvida las lecturas (cambio o cierre de sesión). */
@@ -124,7 +132,7 @@ export class ConsumoRealtimeService implements OnDestroy {
     this.pendientes ??= [];
     let r: Lectura<ResumenActual> | null = null;
     try {
-      r = await this.cache.consultar('resumen', () => this.api.actual());
+      r = await this.cache.consultar('resumen', () => this.api.actual(), () => gen === this.generacion && n === this.secuencia);
     } catch {
       /* sin resumen ni copia: quedan los eventos */
     }
@@ -203,6 +211,7 @@ export class ConsumoRealtimeService implements OnDestroy {
     const vigente = this.sensores().get(ev.e.dispositivoId);
     if (vigente && vigente.desde > desde) return;
     this.sensores.update((m) => new Map(m).set(ev.e.dispositivoId, { estado: ev.e.estadoSensor, desde }));
+    this.sensor.next(ev.e);
   }
 
   private async invocar(metodo: string, id: string): Promise<void> {
