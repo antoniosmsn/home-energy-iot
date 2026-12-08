@@ -17,7 +17,8 @@ public sealed record OperacionSensor(
     bool? EstadoConfirmado,
     bool? BloqueadoPorLimite,
     bool? Protegido,
-    int Intentos)
+    int Intentos,
+    long? SecuenciaAplicada = 0)
 {
     /// <summary>Configuración que necesita Python; <c>null</c> para una baja.</summary>
     public ConfigSensor? Config() =>
@@ -25,7 +26,8 @@ public sealed record OperacionSensor(
             ? null
             : new ConfigSensor(PotenciaBaseW.Value, VariacionPct ?? 0m,
                 (PeriodoUso ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries),
-                Escenario ?? "normal", EstadoConfirmado, BloqueadoPorLimite ?? false, Protegido ?? false);
+                Escenario ?? "normal", EstadoConfirmado, BloqueadoPorLimite ?? false, Protegido ?? false,
+                SecuenciaAplicada ?? 0);
 }
 
 /// <summary>Resultado de devices.PRC_OPERACION_SENSOR_ACUSE: CONFIRMADA | RECHAZADA | IGNORADO y el cambio del sensor, si hubo.</summary>

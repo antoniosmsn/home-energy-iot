@@ -46,3 +46,11 @@ def test_CA_relativa_del_entorno_se_resuelve_contra_el_directorio_actual(tmp_pat
 
     assert c.mqtt_ca_file == actual / "certs" / "ca.crt"
 
+
+
+def test_modo_de_comandos_para_CP08(tmp_path: Path):
+    import pytest
+    assert load_config(start=tmp_path, environ={}).sim_comandos == "normal"
+    assert load_config(start=tmp_path, environ={"SIM_COMANDOS": "sin_acuse"}).sim_comandos == "sin_acuse"
+    with pytest.raises(ValueError):
+        load_config(start=tmp_path, environ={"SIM_COMANDOS": "otro"})

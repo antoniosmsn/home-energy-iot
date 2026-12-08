@@ -320,4 +320,35 @@ public sealed class ComandosSqlTests(SqlServerFixture sql)
         Assert.Equal(a.ComandoId, (Guid)items.Single().ComandoId);
         Assert.Equal("confirmado", (string)items.Single().Estado);
     }
+
+    [Fact]
+    public async Task Inventario_operacion_y_copia_de_demostracion_llevan_la_secuencia_aplicada()
+    {
+        var cs = await MigratedDatabase.CreateAsync(sql, withDevSeed: true);
+        var tv = await EquipoControlableAsync(cs);
+        var s = await SolicitarAsync(cs, tv, "apagar", T0);
+        await AcusarAsync(cs, s.ComandoId!.Value, tv, s.Secuencia!.Value, "applied", false, T0.AddSeconds(1));
+        await using var c = new SqlConnection(cs);
+
+        var inventario = (await c.QueryAsync("devices.PRC_INVENTARIO_SENSORES", commandType: CommandType.StoredProcedure))
+            .Single(r => (int)r.DispositivoId == tv);
+        Assert.Equal((1L, false), ((long)inventario.SecuenciaAplicada, (bool)inventario.EstadoConfirmado));
+
+        await c.ExecuteAsync("EXEC devices.PRC_OPERACION_SENSOR_ENCOLAR 1, @tv, 1, N'upsert'", new { tv });
+        var op = (await c.QueryAsync("devices.PRC_OPERACION_SENSOR_POR_ENVIAR", new { AhoraUtc = T0.AddSeconds(2), ReintentoSegundos = 5 },
+            commandType: CommandType.StoredProcedure)).Single(r => (int)r.DispositivoId == tv);
+        Assert.Equal(1L, (long)op.SecuenciaAplicada);
+
+        var sesion = Guid.NewGuid();
+        await c.ExecuteAsync("""
+            INSERT INTO simulation.SesionSimulacion (SesionSimulacionId, HogarId, Velocidad, InicioVirtualUtc, InicioRealUtc, Estado, Revision)
+            VALUES (@sesion, 1, 60, '2026-01-01T00:00:00', SYSUTCDATETIME(), N'activa', 1);
+            INSERT INTO simulation.DispositivoSimulacion (SesionSimulacionId, DispositivoId, PerfilJson, LimiteKWh, HorariosJson, Protegido,
+                ControlRemotoHabilitado, ApagadoAutomatico, BloqueadoPorLimite, Escenario, Revision, SecuenciaAplicada)
+            VALUES (@sesion, @tv, N'{}', NULL, N'[]', 0, 1, 0, 0, N'normal', 1, 3);
+            """, new { sesion, tv });
+        var copia = (await c.QueryAsync("simulation.PRC_SIMULACION_DISPOSITIVOS", new { SesionSimulacionId = sesion },
+            commandType: CommandType.StoredProcedure)).Single();
+        Assert.Equal(3L, (long)copia.SecuenciaAplicada);
+    }
 }

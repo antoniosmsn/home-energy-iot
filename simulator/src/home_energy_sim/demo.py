@@ -13,6 +13,7 @@ import random
 from datetime import datetime
 
 from .clock import Clock
+from .commands import EstadoControl, secuencia_de
 from .contracts import SIMULATIONS_TICK_ACK, build_tick_ack
 from .instance import Publisher
 from .messages import build_telemetry_message, telemetry_topic
@@ -35,6 +36,10 @@ class DemoSession:
         self.reloj = VirtualClock(inicio_virtual, velocidad)
         self.dispositivos: dict[int, tuple[int, int, Perfil]] = {
             int(s["dispositivoId"]): (int(s["hogarId"]), int(s["revision"]), perfil_desde_config(s["config"])) for s in snapshots}
+        # Estado de control de cada copia: las órdenes de la sesión no tocan el modo normal (RF-35).
+        self.controles: dict[int, EstadoControl] = {
+            d: EstadoControl(p.estado_confirmado, p.bloqueado_por_limite, secuencia_de(s["config"]))
+            for s in snapshots for d, (_, _, p) in [(int(s["dispositivoId"]), self.dispositivos[int(s["dispositivoId"])])]}
         self._publisher, self._clock, self._rng = publisher, clock, rng
         self._tick = desde_tick
         self.tick_confirmado = desde_tick - 1
@@ -57,6 +62,7 @@ class DemoSession:
 
     def quitar_dispositivo(self, dispositivo_id: int) -> None:
         self.dispositivos.pop(dispositivo_id, None)
+        self.controles.pop(dispositivo_id, None)
 
     async def run(self) -> None:
         """Publica pasos hasta que se cancela."""
@@ -74,7 +80,7 @@ class DemoSession:
         ahora = self._clock.now_utc()
         mensajes: list[tuple[str, dict]] = []
         for dispositivo, (hogar, revision, perfil) in list(self.dispositivos.items()):
-            w = potencia(perfil, a_hora_local(instante), perfil.encendido, self._rng)
+            w = potencia(perfil, a_hora_local(instante), self.controles[dispositivo].encendido, self._rng)
             if w is not None:
                 mensajes.append((telemetry_topic(hogar, dispositivo),
                                  build_telemetry_message(hogar, dispositivo, w, instante, revision, self.sesion_id, enviado_utc=ahora)))

@@ -5,7 +5,8 @@ namespace HomeEnergy.Modules.Devices.Models;
 // Contrato MQTT v1 de aprovisionamiento, sincronización y estado del simulador (XVI-G-3, XVI-G-5). Se serializa con
 // MedicionMensaje.JsonOptions: camelCase, números estrictos y fechas UTC con sufijo Z. Esquemas en contracts/mqtt.
 
-/// <summary>Configuración de un sensor virtual: perfil, escenario, estado confirmado, bloqueo y protección.</summary>
+/// <summary>Configuración de un sensor virtual: perfil, escenario, estado confirmado, bloqueo, protección y la última secuencia de
+/// comando aplicada (XVI-G-4).</summary>
 public sealed record ConfigSensor(
     decimal PotenciaBaseW,
     decimal VariacionPct,
@@ -13,7 +14,8 @@ public sealed record ConfigSensor(
     string Escenario,
     bool? EstadoConfirmado,
     bool BloqueadoPorLimite,
-    bool Protegido);
+    bool Protegido,
+    long SecuenciaAplicada = 0);
 
 /// <summary>energy/v1/devices/config (backend → Python).</summary>
 public sealed record DeviceConfigMensaje(

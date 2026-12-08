@@ -25,7 +25,7 @@ async def _run() -> None:
     bus = MqttBus(config.mqtt_host, config.mqtt_port, config.mqtt_user, config.mqtt_password, config.mqtt_ca_file,
                   asyncio.get_running_loop(), eventos)
     clock = SystemClock()
-    manager = SensorManager(bus, clock)
+    manager = SensorManager(bus, clock, modo_comandos=config.sim_comandos)
     bus.start()
     fondo = [asyncio.create_task(publicar_estado(bus, manager, clock)), asyncio.create_task(_reintentar_sync(manager, clock))]
     log.info("Simulador iniciado; esperando el inventario del backend")

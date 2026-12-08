@@ -24,7 +24,7 @@
     "config": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["potenciaBaseW", "variacionPct", "periodosUso", "escenario", "estadoConfirmado", "bloqueadoPorLimite", "protegido"],
+      "required": ["potenciaBaseW", "variacionPct", "periodosUso", "escenario", "estadoConfirmado", "bloqueadoPorLimite", "protegido", "secuenciaAplicada"],
       "properties": {
         "potenciaBaseW": { "type": "number", "minimum": 0, "maximum": 999999.99 },
         "variacionPct": { "type": "number", "minimum": 0, "maximum": 100 },
@@ -37,7 +37,8 @@
         "escenario": { "enum": ["normal", "elevado", "desconectado"] },
         "estadoConfirmado": { "type": ["boolean", "null"], "description": "Último estado encendido/apagado confirmado; null = sin confirmar (encendido)" },
         "bloqueadoPorLimite": { "type": "boolean" },
-        "protegido": { "type": "boolean" }
+        "protegido": { "type": "boolean" },
+        "secuenciaAplicada": { "type": "integer", "minimum": 0, "description": "Última secuencia de comando aplicada que registró el backend (XVI-G-4): Python adopta estadoConfirmado y bloqueadoPorLimite solo si no es menor que la suya" }
       }
     }
   }

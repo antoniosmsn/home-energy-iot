@@ -68,3 +68,17 @@ def test_mensajes_de_demostracion_validan_contra_el_esquema():
     _validar("simulations-ack.v1.schema.json", build_simulation_ack(str(uuid.uuid4()), sesion, "error", "x" * 500))
     _validar("simulations-tick-ack.v1.schema.json",
              build_tick_ack(sesion, 12, datetime(2026, 12, 7, 6, 1, tzinfo=UTC), "esperando", 0, 2))
+
+
+def test_acuse_de_comando_valida_contra_el_esquema():
+    from home_energy_sim.contracts import build_command_ack
+    comando, sesion = str(uuid.uuid4()), str(uuid.uuid4())
+    instante = datetime(2026, 12, 7, 18, tzinfo=UTC)
+    _validar("devices-command-ack.v1.schema.json", build_command_ack(comando, 1, 7, None, 1, 3, "applied", False, instante))
+    _validar("devices-command-ack.v1.schema.json", build_command_ack(comando, 1, 7, sesion, 1, 3, "error", None, None, "x" * 500))
+
+
+def test_config_con_secuencia_aplicada_es_valida():
+    ejemplo = _leer("examples/devices-config.v1.json")
+    assert isinstance(ejemplo["config"]["secuenciaAplicada"], int)
+    _validar("devices-config.v1.schema.json", ejemplo)

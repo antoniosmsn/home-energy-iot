@@ -34,12 +34,13 @@ public sealed record DispositivoSesion(
     bool BloqueadoPorLimite,
     bool Protegido,
     string EstadoSensor,
-    DateTime? UltimaLecturaUtc)
+    DateTime? UltimaLecturaUtc,
+    long SecuenciaAplicada = 0)
 {
     public SensorInventario Snapshot() =>
         new(HogarId, DispositivoId, Revision, new ConfigSensor(PotenciaBaseW ?? 0m, VariacionPct ?? 0m,
             (PeriodoUso ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries),
-            Escenario, EstadoConfirmado, BloqueadoPorLimite, Protegido));
+            Escenario, EstadoConfirmado, BloqueadoPorLimite, Protegido, SecuenciaAplicada));
 }
 
 /// <summary>

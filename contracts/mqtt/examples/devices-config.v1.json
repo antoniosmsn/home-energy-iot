@@ -13,7 +13,8 @@
     "escenario": "normal",
     "estadoConfirmado": null,
     "bloqueadoPorLimite": false,
-    "protegido": false
+    "protegido": false,
+    "secuenciaAplicada": 0
   },
   "enviadoUtc": "2026-12-08T18:00:00.000Z"
 }

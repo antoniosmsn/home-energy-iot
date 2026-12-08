@@ -13,7 +13,7 @@ public sealed class OperacionesSensorTests(SqlServerFixture sql)
 {
     public sealed record Operacion(Guid OperacionId, int HogarId, int DispositivoId, long Revision, string Accion,
         decimal? PotenciaBaseW, decimal? VariacionPct, string? PeriodoUso, string? Escenario, bool? EstadoConfirmado,
-        bool? BloqueadoPorLimite, bool? Protegido, int Intentos);
+        bool? BloqueadoPorLimite, bool? Protegido, int Intentos, long? SecuenciaAplicada);
 
     public sealed record Acuse(string Resultado, int? HogarId, int? DispositivoId, long? Revision, string? EstadoSensor, DateTime? DesdeUtc);
 

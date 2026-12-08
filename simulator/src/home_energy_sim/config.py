@@ -14,6 +14,7 @@ class SimulatorConfig:
     mqtt_user: str | None
     mqtt_password: str | None
     mqtt_ca_file: Path | None
+    sim_comandos: str = "normal"  # normal | sin_acuse | error (CP-08)
 
 
 def _buscar_env(desde: Path) -> Path | None:
@@ -53,10 +54,15 @@ def load_config(start: Path | None = None, environ: Mapping[str, str] | None = N
             base = Path.cwd() if "MQTT_CA_FILE" in entorno or archivo is None else archivo.parent
             ca_path = base / ca_path
 
+    sim_comandos = valores.get("SIM_COMANDOS", "normal")
+    if sim_comandos not in ("normal", "sin_acuse", "error"):
+        raise ValueError(f"SIM_COMANDOS «{sim_comandos}» desconocido (normal, sin_acuse o error)")
+
     return SimulatorConfig(
         mqtt_host=valores.get("MQTT_HOST", "localhost"),
         mqtt_port=int(valores.get("MQTT_PORT", "8883")),
         mqtt_user=valores.get("MQTT_SIMULATOR_USER"),
         mqtt_password=valores.get("MQTT_SIMULATOR_PASSWORD"),
         mqtt_ca_file=ca_path,
+        sim_comandos=sim_comandos,
     )

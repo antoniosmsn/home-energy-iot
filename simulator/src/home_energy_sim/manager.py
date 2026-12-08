@@ -19,10 +19,11 @@ import uuid
 from collections.abc import Callable
 
 from .clock import Clock
+from .commands import ProcesadorComandos, identificable, secuencia_de
 from datetime import datetime
 
-from .contracts import (DEVICES_ACK, DEVICES_CONFIG, SIMULATIONS_ACK, SIMULATIONS_CONFIG, SYNC_REQUEST, SYNC_RESPONSE, build_ack,
-                        build_simulation_ack, build_sync_request)
+from .contracts import (COMMAND_PREFIX, DEVICES_ACK, DEVICES_CONFIG, SIMULATIONS_ACK, SIMULATIONS_CONFIG, SYNC_REQUEST, SYNC_RESPONSE,
+                        build_ack, build_simulation_ack, build_sync_request, command_ack_topic)
 from .demo import DemoSession
 from .instance import DeviceInstance, Publisher
 from .profile import Perfil, perfil_desde_config
@@ -41,8 +42,9 @@ def _identificable(msg: dict) -> bool:
 
 class SensorManager:
     def __init__(self, publisher: Publisher, clock: Clock,
-                 rng_factory: Callable[[int], random.Random] = lambda _: random.Random()) -> None:
+                 rng_factory: Callable[[int], random.Random] = lambda _: random.Random(), modo_comandos: str = "normal") -> None:
         self._publisher, self._clock, self._rng_factory = publisher, clock, rng_factory
+        self._comandos = ProcesadorComandos(modo_comandos)
         self.instances: dict[int, DeviceInstance] = {}
         self._tareas: dict[int, asyncio.Task] = {}
         self._bajas: dict[int, int] = {}
@@ -83,6 +85,8 @@ class SensorManager:
             self.handle_sync_response(payload)
         elif topic == SIMULATIONS_CONFIG:
             self.handle_simulation(payload)
+        elif topic.startswith(COMMAND_PREFIX):
+            self.handle_command(payload)
         else:
             log.warning("Topic inesperado descartado: %s", topic)
 
@@ -95,6 +99,23 @@ class SensorManager:
             return
         self._acusar(self.apply_config(msg))
 
+    def handle_command(self, msg: dict) -> None:
+        """Orden de encendido o apagado (XVI-G-4): aplica y acusa en el contexto indicado."""
+        if not identificable(msg):
+            log.warning("Orden sin comando, hogar, dispositivo, revisión o secuencia válidos: descartada")
+            return
+        sesion, dispositivo = msg.get("sesionSimulacionId"), msg["dispositivoId"]
+        if sesion is None:
+            inst = self.instances.get(dispositivo)
+            control = inst.control if inst is not None and inst.hogar_id == msg["hogarId"] else None
+        else:
+            demo = self.demos.get(sesion)
+            control = demo.controles.get(dispositivo) if demo is not None and demo.hogar_id == msg["hogarId"] else None
+        ack = self._comandos.procesar(msg, control, self._clock.now_utc())
+        if ack is not None:
+            log.info("Orden %s %s del dispositivo %s: %s", msg["comandoId"], msg.get("accion"), dispositivo, ack["resultado"])
+            self._publisher.publish_json(command_ack_topic(msg["hogarId"], dispositivo), ack, qos=1)
+
     def apply_config(self, msg: dict) -> dict:
         """Aplica un devices/config y devuelve su acuse (applied | ignored | error) sin publicarlo."""
         op, dispositivo, revision = msg["operacionId"], msg["dispositivoId"], msg["revision"]
@@ -105,7 +126,8 @@ class SensorManager:
                 case "delete":
                     resultado = self._eliminar(dispositivo, revision)
                 case "upsert":
-                    resultado = self._upsert(int(msg["hogarId"]), dispositivo, revision, perfil_desde_config(msg["config"]))
+                    resultado = self._upsert(int(msg["hogarId"]), dispositivo, revision, perfil_desde_config(msg["config"]),
+                                             secuencia_de(msg["config"]))
                 case otra:
                     raise ValueError(f"Acción «{otra}» desconocida")
         except (KeyError, TypeError, ValueError) as ex:
@@ -143,23 +165,27 @@ class SensorManager:
 
     def reconcile(self, devices: list[dict]) -> None:
         """Agrega los faltantes, actualiza las revisiones nuevas y detiene los que ya no están en la instantánea."""
-        vigentes: dict[int, tuple[int, int, Perfil]] = {}
+        vigentes: dict[int, tuple[int, int, Perfil, int]] = {}
         for d in devices:
             try:
-                vigentes[int(d["dispositivoId"])] = (int(d["hogarId"]), int(d["revision"]), perfil_desde_config(d["config"]))
+                vigentes[int(d["dispositivoId"])] = (int(d["hogarId"]), int(d["revision"]), perfil_desde_config(d["config"]),
+                                                     secuencia_de(d["config"]))
             except (KeyError, TypeError, ValueError) as ex:
                 log.warning("Dispositivo del inventario descartado: %s", ex)
         for dispositivo in [d for d in self.instances if d not in vigentes]:
             # Se recuerda como baja: una configuración vieja reentregada después de la sync no lo revive.
             self._bajas[dispositivo] = max(self._bajas.get(dispositivo, 0), self.instances[dispositivo].revision)
             self._detener(dispositivo)
-        for dispositivo, (hogar, revision, perfil) in vigentes.items():
+        for dispositivo, (hogar, revision, perfil, secuencia) in vigentes.items():
             inst = self.instances.get(dispositivo)
             if inst is None:
                 if self._bajas.get(dispositivo, 0) < revision:
-                    self._crear(hogar, dispositivo, revision, perfil)
+                    self._crear(hogar, dispositivo, revision, perfil, secuencia)
             elif revision > inst.revision:
-                inst.actualizar(revision, perfil)
+                inst.actualizar(revision, perfil, secuencia)
+            else:
+                # Misma revisión: el estado confirmado pudo cambiar con un acuse que no llegó a esta instancia.
+                inst.control.adoptar(perfil.estado_confirmado, perfil.bloqueado_por_limite, secuencia)
 
     # --- demostraciones ------------------------------------------------------------------------------------------
 
@@ -257,16 +283,18 @@ class SensorManager:
 
     # --- instancias ---------------------------------------------------------------------------------------------
 
-    def _upsert(self, hogar: int, dispositivo: int, revision: int, perfil: Perfil) -> str:
+    def _upsert(self, hogar: int, dispositivo: int, revision: int, perfil: Perfil, secuencia: int = 0) -> str:
         inst = self.instances.get(dispositivo)
         if inst is not None:
             if inst.revision >= revision:
+                # Revisión conocida, pero el estado confirmado se adopta si refleja una secuencia igual o más nueva.
+                inst.control.adoptar(perfil.estado_confirmado, perfil.bloqueado_por_limite, secuencia)
                 return "ignored"
-            inst.actualizar(revision, perfil)
+            inst.actualizar(revision, perfil, secuencia)
             return "applied"
         if self._bajas.get(dispositivo, 0) >= revision:
             return "ignored"  # alta obsoleta de un dispositivo ya dado de baja
-        self._crear(hogar, dispositivo, revision, perfil)
+        self._crear(hogar, dispositivo, revision, perfil, secuencia)
         return "applied"
 
     def _eliminar(self, dispositivo: int, revision: int) -> str:
@@ -279,8 +307,8 @@ class SensorManager:
             demo.quitar_dispositivo(dispositivo)
         return "applied"
 
-    def _crear(self, hogar: int, dispositivo: int, revision: int, perfil: Perfil) -> None:
-        inst = DeviceInstance(hogar, dispositivo, revision, perfil, self._publisher, self._clock, self._rng_factory(dispositivo))
+    def _crear(self, hogar: int, dispositivo: int, revision: int, perfil: Perfil, secuencia: int = 0) -> None:
+        inst = DeviceInstance(hogar, dispositivo, revision, perfil, self._publisher, self._clock, self._rng_factory(dispositivo), secuencia)
         self.instances[dispositivo] = inst
         self._tareas[dispositivo] = asyncio.create_task(self._supervisar(inst), name=f"sensor-{dispositivo}")
 
