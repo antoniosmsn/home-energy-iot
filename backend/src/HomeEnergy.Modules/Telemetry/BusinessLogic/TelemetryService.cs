@@ -16,7 +16,8 @@ public sealed class TelemetryService(
     IBitacoraRepository bitacora,
     IConsumoNotifier notifier,
     TimeProvider timeProvider,
-    ILogger<TelemetryService> logger) : ITelemetryService
+    ILogger<TelemetryService> logger,
+    Simulation.BusinessLogic.AvisosSimulacion avisos) : ITelemetryService
 {
     public const int SchemaVersionSoportada = 1;
     public const decimal PotenciaMaximaW = 999_999.99m;
@@ -41,10 +42,13 @@ public sealed class TelemetryService(
 
         // SignalR es un aviso, no la fuente de verdad: si un envío falla se registra y se intenta el siguiente; la PWA
         // repone el estado por REST al reconectar (RF-15). Cada contexto avisa solo a su grupo: el normal o el de su sesión.
-        await AvisarAsync(() => notifier.ConsumoActualizadoAsync(mensaje.HogarId, mensaje.SesionSimulacionId,
-            new ConsumoActualizadoEvento(mensaje.DispositivoId, mensaje.PotenciaW, registro.ConsumoHoyKWh, mensaje.InstanteUtc,
-                Contextos.De(mensaje.SesionSimulacionId)),
-            cancellationToken), mensaje.MensajeId);
+        // Una demostración acelerada avisa un resumen por dispositivo como máximo cada 5 s reales (XVI-F-6).
+        if (mensaje.SesionSimulacionId is not { } sesion
+            || avisos.Corresponde($"consumo:{mensaje.DispositivoId.ToString(CultureInfo.InvariantCulture)}", sesion, recibidoUtc))
+            await AvisarAsync(() => notifier.ConsumoActualizadoAsync(mensaje.HogarId, mensaje.SesionSimulacionId,
+                new ConsumoActualizadoEvento(mensaje.DispositivoId, mensaje.PotenciaW, registro.ConsumoHoyKWh, mensaje.InstanteUtc,
+                    Contextos.De(mensaje.SesionSimulacionId)),
+                cancellationToken), mensaje.MensajeId);
         if (registro.CambioAActivo)
             await AvisarAsync(() => notifier.EstadoSensorCambiadoAsync(mensaje.HogarId, mensaje.SesionSimulacionId,
                 new EstadoSensorEvento(mensaje.DispositivoId, "activo", registro.Revision, Contextos.De(mensaje.SesionSimulacionId), recibidoUtc),

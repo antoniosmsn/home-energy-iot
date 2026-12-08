@@ -1,6 +1,8 @@
 using HomeEnergy.Modules.Devices.BusinessLogic;
 using HomeEnergy.Modules.Devices.Models;
 using HomeEnergy.Modules.Devices.Repositories;
+using HomeEnergy.Modules.Simulation.Models;
+using HomeEnergy.UnitTests.Simulation;
 using HomeEnergy.Modules.Telemetry.Models;
 using HomeEnergy.UnitTests.Telemetry;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -16,11 +18,12 @@ public sealed class InventarioSensoresTests
     private readonly FakeOperaciones _repo = new();
     private readonly FakeCanal _canal = new();
     private readonly MonitorSensoresTests.FakeNotifier _notifier = new();
+    private readonly CoordinadorSimulacionesTests.FakeSimulaciones _simulaciones = new();
     private readonly InventarioSensores _inventario;
 
     public InventarioSensoresTests()
     {
-        _inventario = new InventarioSensores(_repo, _canal, _notifier, new FakeTimeProvider(new DateTimeOffset(Ahora)),
+        _inventario = new InventarioSensores(_repo, _simulaciones, _canal, _notifier, new FakeTimeProvider(new DateTimeOffset(Ahora)),
             NullLogger<InventarioSensores>.Instance);
     }
 
@@ -119,6 +122,21 @@ public sealed class InventarioSensoresTests
         Assert.True(r.InventarioRevision > 0);
     }
 
+    [Fact]
+    public async Task Sync_request_incluye_las_sesiones_activas_con_sus_copias()
+    {
+        var sesion = Guid.NewGuid();
+        var inicio = new DateTime(2026, 12, 7, 6, 0, 0, DateTimeKind.Utc);
+        _simulaciones.Activas = [new SesionSimulacion(sesion, 1, "activa", 360, null, inicio, null, Ahora, null, 9, 1)];
+        _simulaciones.Dispositivos = [new DispositivoSesion(1, 7, 1, 34m, 10m, "00:00-24:00", "normal", null, false, true, "activo", null)];
+
+        await _inventario.ResponderSyncAsync(new SyncRequestMensaje(1, Guid.NewGuid(), Guid.NewGuid(), Ahora), CancellationToken.None);
+
+        var s = Assert.Single(Assert.Single(_canal.Inventarios).ActiveSimulations);
+        Assert.Equal((sesion, 1, (short)360, inicio, 1L, (long?)9), (s.SesionSimulacionId, s.HogarId, s.Velocidad, s.InicioVirtualUtc, s.Revision, s.TickConfirmado));
+        Assert.Equal((7, 34m), (Assert.Single(s.DeviceSnapshots).DispositivoId, s.DeviceSnapshots[0].Config.PotenciaBaseW));
+    }
+
     private sealed class FakeOperaciones : IOperacionSensorRepository
     {
         public IReadOnlyList<OperacionSensor> PorEnviar { get; set; } = [];
@@ -169,5 +187,7 @@ public sealed class InventarioSensoresTests
             Inventarios.Add(mensaje);
             return Task.CompletedTask;
         }
+
+        public Task PublicarSimulacionAsync(SimulationConfigMensaje mensaje, CancellationToken ct) => Task.CompletedTask;
     }
 }

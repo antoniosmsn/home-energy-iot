@@ -1,4 +1,4 @@
-"""Mensajes de aprovisionamiento, sincronización y estado (XVI-G-3, XVI-G-5; contracts/mqtt)."""
+"""Mensajes de aprovisionamiento, sincronización, demostraciones y estado (XVI-G-3, XVI-G-5; contracts/mqtt)."""
 
 import uuid
 from datetime import UTC, datetime
@@ -10,8 +10,11 @@ DEVICES_ACK = "energy/v1/devices/ack"
 SYNC_REQUEST = "energy/v1/devices/sync/request"
 SYNC_RESPONSE = "energy/v1/devices/sync/response"
 SIMULATOR_STATUS = "energy/v1/simulator/status"
+SIMULATIONS_CONFIG = "energy/v1/simulations/config"
+SIMULATIONS_ACK = "energy/v1/simulations/ack"
+SIMULATIONS_TICK_ACK = "energy/v1/simulations/tick-ack"
 
-SUSCRIPCIONES = (DEVICES_CONFIG, SYNC_RESPONSE)
+SUSCRIPCIONES = (DEVICES_CONFIG, SYNC_RESPONSE, SIMULATIONS_CONFIG)
 
 
 def _base(enviado_utc: datetime | None) -> dict:
@@ -40,3 +43,20 @@ def build_status(instancias_activas: int, contextos_activos: int, estado: str, e
     """estado: online | offline (el LWT)."""
     return {**_base(enviado_utc), "instanciasActivas": instancias_activas, "contextosActivos": contextos_activos,
             "estado": estado, "enviadoUtc": _enviado(enviado_utc)}
+
+
+def build_simulation_ack(operacion_id: str, sesion_id: str, resultado: str, error: str | None = None,
+                         enviado_utc: datetime | None = None) -> dict:
+    """Acuse de start/stop: applied | ignored | error."""
+    m = {**_base(enviado_utc), "operacionId": operacion_id, "sesionSimulacionId": sesion_id, "resultado": resultado,
+         "enviadoUtc": _enviado(enviado_utc)}
+    if error:
+        m["error"] = error[:200]
+    return m
+
+
+def build_tick_ack(sesion_id: str, tick: int, instante_virtual: datetime, estado: str, comandos_pendientes: int, muestras: int,
+                   enviado_utc: datetime | None = None) -> dict:
+    """Paso de 5 s virtuales con la cantidad de muestras publicadas para él (H-020)."""
+    return {**_base(enviado_utc), "sesionSimulacionId": sesion_id, "tick": tick, "instanteVirtualUtc": iso_utc(instante_virtual),
+            "estado": estado, "comandosPendientes": comandos_pendientes, "muestras": muestras, "enviadoUtc": _enviado(enviado_utc)}

@@ -1,3 +1,5 @@
+using HomeEnergy.Modules.Simulation.Models;
+
 namespace HomeEnergy.Modules.Devices.Models;
 
 // Contrato MQTT v1 de aprovisionamiento, sincronización y estado del simulador (XVI-G-3, XVI-G-5). Se serializa con
@@ -42,14 +44,14 @@ public sealed record SyncRequestMensaje(int SchemaVersion, Guid MensajeId, Guid 
 /// <summary>Un dispositivo vigente de la instantánea.</summary>
 public sealed record SensorInventario(int HogarId, int DispositivoId, long Revision, ConfigSensor Config);
 
-/// <summary>energy/v1/devices/sync/response (backend → Python): instantánea autorizada completa.</summary>
+/// <summary>energy/v1/devices/sync/response (backend → Python): instantánea autorizada completa, con las demostraciones vigentes.</summary>
 public sealed record SyncResponseMensaje(
     int SchemaVersion,
     Guid MensajeId,
     Guid SolicitudId,
     long InventarioRevision,
     IReadOnlyList<SensorInventario> Devices,
-    IReadOnlyList<object> ActiveSimulations,
+    IReadOnlyList<SesionInventario> ActiveSimulations,
     DateTime EnviadoUtc);
 
 /// <summary>energy/v1/simulator/status (Python → backend, retenido; LWT con estado offline).</summary>

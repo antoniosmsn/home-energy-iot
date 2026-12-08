@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using HomeEnergy.Modules.Devices.Models;
+using HomeEnergy.Modules.Simulation.Models;
 using HomeEnergy.Modules.Telemetry.Models;
 
 namespace HomeEnergy.UnitTests.Devices;
@@ -55,7 +56,38 @@ public sealed class ContratosSimuladorTests
         var esquema = Esquema("devices-sync.v1.schema.json", "response");
 
         Assert.Equal(Requeridas(esquema), Claves(mensaje));
-        Assert.Equal(Requeridas(esquema["properties"]!["devices"]!["items"]!.AsObject()), Claves(mensaje.Devices[0]));
+        Assert.Equal(Requeridas(Esquema("devices-sync.v1.schema.json", "sensor")), Claves(mensaje.Devices[0]));
+    }
+
+    [Fact]
+    public void Sync_response_con_sesiones_activas_tiene_los_campos_del_esquema()
+    {
+        var sesion = new SesionInventario(Guid.NewGuid(), 1, 60, Instante, 1, 4, [new SensorInventario(1, 1, 1, Config)]);
+        var mensaje = new SyncResponseMensaje(1, Guid.NewGuid(), Guid.NewGuid(), 1, [], [sesion], Instante);
+
+        Assert.Equal(Requeridas(Esquema("devices-sync.v1.schema.json", "simulacion")), Claves(sesion));
+        Assert.Contains("\"activeSimulations\":[{", System.Text.Json.JsonSerializer.Serialize(mensaje, MedicionMensaje.JsonOptions));
+    }
+
+    [Fact]
+    public void Orden_de_simulacion_publicada_tiene_los_campos_del_esquema()
+    {
+        var mensaje = new SimulationConfigMensaje(1, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, "start", 360, Instante,
+            [new SensorInventario(1, 1, 1, Config)], 1, null, Instante);
+
+        Assert.Equal(Requeridas(Esquema("simulations-config.v1.schema.json")), Claves(mensaje));
+        Assert.Contains("\"tickConfirmado\":null", JsonSerializer.Serialize(mensaje, MedicionMensaje.JsonOptions));
+    }
+
+    [Fact]
+    public void Ejemplos_de_simulacion_de_Python_se_deserializan()
+    {
+        var acuse = JsonSerializer.Deserialize<SimulationAckMensaje>(Contrato("examples/simulations-ack.v1.json"), MedicionMensaje.JsonOptions)!;
+        var tick = JsonSerializer.Deserialize<TickAckMensaje>(Contrato("examples/simulations-tick-ack.v1.json"), MedicionMensaje.JsonOptions)!;
+
+        Assert.Equal(("applied", Guid.Parse("2d3e4f50-6172-4839-a4b5-c6d7e8f90112")), (acuse.Resultado, acuse.SesionSimulacionId));
+        Assert.Equal((12L, 2, new DateTime(2026, 12, 7, 6, 1, 0, DateTimeKind.Utc)), (tick.Tick, tick.Muestras, tick.InstanteVirtualUtc));
+        Assert.Equal(Requeridas(Esquema("simulations-tick-ack.v1.schema.json")), Claves(tick));
     }
 
     [Fact]

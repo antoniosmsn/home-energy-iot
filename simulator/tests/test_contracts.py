@@ -10,7 +10,8 @@ import jsonschema
 import pytest
 from referencing import Registry, Resource
 
-from home_energy_sim.contracts import build_ack, build_status, build_sync_request
+from home_energy_sim.contracts import (build_ack, build_simulation_ack, build_status, build_sync_request,
+                                      build_tick_ack)
 from home_energy_sim.messages import build_telemetry_message
 
 CONTRATOS = Path(__file__).resolve().parents[2] / "contracts" / "mqtt"
@@ -42,6 +43,8 @@ def test_telemetria_valida_contra_el_esquema():
     ("devices-ack.v1.schema.json", "devices-ack.v1.json", None),
     ("devices-sync.v1.schema.json", "devices-sync-request.v1.json", "request"),
     ("simulator-status.v1.schema.json", "simulator-status.v1.json", None),
+    ("simulations-ack.v1.schema.json", "simulations-ack.v1.json", None),
+    ("simulations-tick-ack.v1.schema.json", "simulations-tick-ack.v1.json", None),
 ])
 def test_ejemplos_del_contrato_son_validos(esquema, ejemplo, definicion):
     _validar(esquema, _leer(f"examples/{ejemplo}"), definicion)
@@ -57,3 +60,11 @@ def test_sync_request_y_status_validan_contra_el_esquema():
     _validar("devices-sync.v1.schema.json", build_sync_request(str(uuid.uuid4())), "request")
     _validar("simulator-status.v1.schema.json", build_status(3, 1, "online"))
     _validar("simulator-status.v1.schema.json", build_status(0, 0, "offline"))
+
+
+def test_mensajes_de_demostracion_validan_contra_el_esquema():
+    sesion = str(uuid.uuid4())
+    _validar("simulations-ack.v1.schema.json", build_simulation_ack(str(uuid.uuid4()), sesion, "applied"))
+    _validar("simulations-ack.v1.schema.json", build_simulation_ack(str(uuid.uuid4()), sesion, "error", "x" * 500))
+    _validar("simulations-tick-ack.v1.schema.json",
+             build_tick_ack(sesion, 12, datetime(2026, 12, 7, 6, 1, tzinfo=UTC), "esperando", 0, 2))

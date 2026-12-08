@@ -5,6 +5,9 @@ using HomeEnergy.Integrations.Mqtt;
 using HomeEnergy.Modules.Devices.BusinessLogic;
 using HomeEnergy.Modules.Devices.Models;
 using HomeEnergy.Modules.Devices.Repositories;
+using HomeEnergy.Modules.Simulation.BusinessLogic;
+using HomeEnergy.Modules.Simulation.Models;
+using HomeEnergy.Modules.Simulation.Repositories;
 using HomeEnergy.Modules.Telemetry.BusinessLogic;
 using HomeEnergy.Modules.Telemetry.Models;
 using Microsoft.Extensions.DependencyInjection;
@@ -75,12 +78,42 @@ public sealed class MqttBusTests
         public Task EstadoSensorCambiadoAsync(int hogarId, Guid? sesionSimulacionId, EstadoSensorEvento evento, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
-    private sealed record Bus(MqttBus Instancia, FakeOperaciones Operaciones, EstadoSimulador Simulador);
+    /// <summary>Base de demostraciones falsa: todo paso declarado queda confirmado.</summary>
+    private sealed class FakeSimulaciones : ISimulacionRepository, INotificadorSimulacion
+    {
+        public ConcurrentQueue<(Guid Sesion, long Tick, int Muestras)> Pasos { get; } = new();
+
+        public Task<ProgresoSimulacion> TickAckAsync(Guid id, long tick, DateTime instanteVirtualUtc, int muestras, DateTime ahoraUtc, CancellationToken ct)
+        {
+            Pasos.Enqueue((id, tick, muestras));
+            return Task.FromResult(new ProgresoSimulacion("OK", id, 1, "activa", tick, instanteVirtualUtc, null));
+        }
+
+        public Task<string> CrearAsync(Guid id, int hogarId, IReadOnlyList<int> dispositivos, short velocidad, DateTime inicioVirtualUtc, DateTime ahoraUtc, CancellationToken ct) => Task.FromResult("OK");
+        public Task<SesionSimulacion?> ObtenerAsync(int hogarId, Guid id, CancellationToken ct) => Task.FromResult<SesionSimulacion?>(null);
+        public Task<SesionSimulacion?> ActivaAsync(int hogarId, CancellationToken ct) => Task.FromResult<SesionSimulacion?>(null);
+        public Task<IReadOnlyList<SesionSimulacion>> ActivasAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<SesionSimulacion>>([]);
+        public Task<IReadOnlyList<DispositivoSesion>> DispositivosAsync(Guid id, CancellationToken ct) => Task.FromResult<IReadOnlyList<DispositivoSesion>>([]);
+        public Task<string> DetenerAsync(int hogarId, Guid id, DateTime ahoraUtc, CancellationToken ct) => Task.FromResult("OK");
+        public Task<string> EliminarAsync(int hogarId, Guid id, CancellationToken ct) => Task.FromResult("OK");
+        public Task<IReadOnlyList<ProgresoSimulacion>> AvanzarAsync(DateTime ahoraUtc, int plazoSegundos, CancellationToken ct) => Task.FromResult<IReadOnlyList<ProgresoSimulacion>>([]);
+        public Task<IReadOnlyList<OperacionSimulacion>> PorEnviarAsync(DateTime ahoraUtc, int reintentoSegundos, CancellationToken ct) => Task.FromResult<IReadOnlyList<OperacionSimulacion>>([]);
+        public Task<AcuseSimulacion> AcuseAsync(Guid operacionId, Guid sesionSimulacionId, string resultado, DateTime ahoraUtc, CancellationToken ct) => Task.FromResult(new AcuseSimulacion("IGNORADO", null, null));
+        public Task EstadoSimulacionAsync(int hogarId, EstadoSimulacionEvento evento, CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed record Bus(MqttBus Instancia, FakeOperaciones Operaciones, EstadoSimulador Simulador, FakeSimulaciones Simulaciones);
 
     private static Bus CrearBus(int port, ITelemetryService service)
     {
         var operaciones = new FakeOperaciones();
+        var simulaciones = new FakeSimulaciones();
         var services = new ServiceCollection()
+            .AddSingleton<ISimulacionRepository>(simulaciones)
+            .AddSingleton<INotificadorSimulacion>(simulaciones)
+            .AddSingleton<AvisosSimulacion>()
+            .AddSingleton<ILogger<CoordinadorSimulaciones>>(NullLogger<CoordinadorSimulaciones>.Instance)
+            .AddScoped<CoordinadorSimulaciones>()
             .AddSingleton(service)
             .AddSingleton<IOperacionSensorRepository>(operaciones)
             .AddSingleton<IConsumoNotifier, SinAvisos>()
@@ -100,7 +133,7 @@ public sealed class MqttBusTests
             .AddSingleton<ICanalSimulador>(sp => sp.GetRequiredService<MqttBus>())
             .AddScoped<InventarioSensores>()
             .BuildServiceProvider();
-        return new Bus(services.GetRequiredService<MqttBus>(), operaciones, services.GetRequiredService<EstadoSimulador>());
+        return new Bus(services.GetRequiredService<MqttBus>(), operaciones, services.GetRequiredService<EstadoSimulador>(), simulaciones);
     }
 
     private static (Bus Bus, RecordingTelemetryService Service) CrearBus(int port)
@@ -339,6 +372,38 @@ public sealed class MqttBusTests
             Assert.Equal((7, 4L, "19:00-23:00"), (device.GetProperty("dispositivoId").GetInt32(), device.GetProperty("revision").GetInt64(),
                 device.GetProperty("config").GetProperty("periodosUso")[0].GetString()));
             Assert.EndsWith("Z", json.RootElement.GetProperty("enviadoUtc").GetString());
+        }
+        finally
+        {
+            python.Dispose();
+            await bus.Instancia.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task Tick_ack_llega_al_coordinador_y_el_avance_sale_por_simulations_config()
+    {
+        await using var broker = new MosquittoTestBroker();
+        await broker.StartAsync();
+        var (bus, _) = CrearBus(broker.Port);
+        await bus.Instancia.StartAsync(CancellationToken.None);
+        var (python, ordenes) = await EscucharAsync(broker.Port, "energy/v1/simulations/config");
+        try
+        {
+            await EsperarAsync(() => bus.Instancia.Conectado, TimeSpan.FromSeconds(15));
+            var sesion = Guid.NewGuid();
+
+            await PublicarAsync(broker.Port, "energy/v1/simulations/tick-ack", JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1, mensajeId = Guid.NewGuid(), sesionSimulacionId = sesion, tick = 3, instanteVirtualUtc = "2026-12-07T06:00:15Z",
+                estado = "activa", comandosPendientes = 0, muestras = 2, enviadoUtc = "2026-12-08T18:00:00Z",
+            }));
+
+            await EsperarAsync(() => !ordenes.IsEmpty, TimeSpan.FromSeconds(10));
+            Assert.Equal((sesion, 3L, 2), Assert.Single(bus.Simulaciones.Pasos));
+            using var json = JsonDocument.Parse(Assert.Single(ordenes));
+            Assert.Equal(("avance", sesion, 3L), (json.RootElement.GetProperty("accion").GetString(),
+                json.RootElement.GetProperty("sesionSimulacionId").GetGuid(), json.RootElement.GetProperty("tickConfirmado").GetInt64()));
         }
         finally
         {

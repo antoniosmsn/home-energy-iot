@@ -1,5 +1,7 @@
 using HomeEnergy.Modules.Devices.Models;
 using HomeEnergy.Modules.Devices.Repositories;
+using HomeEnergy.Modules.Simulation.Models;
+using HomeEnergy.Modules.Simulation.Repositories;
 using HomeEnergy.Modules.Telemetry.BusinessLogic;
 using HomeEnergy.Modules.Telemetry.Models;
 using Microsoft.Extensions.Logging;
@@ -14,6 +16,7 @@ namespace HomeEnergy.Modules.Devices.BusinessLogic;
 /// </summary>
 public sealed partial class InventarioSensores(
     IOperacionSensorRepository operaciones,
+    ISimulacionRepository simulaciones,
     ICanalSimulador canal,
     IConsumoNotifier notifier,
     TimeProvider timeProvider,
@@ -66,7 +69,7 @@ public sealed partial class InventarioSensores(
             await AvisarAsync(hogarId, new EstadoSensorEvento(dispositivoId, estado, revision, Contextos.Normal, desde), ct);
     }
 
-    /// <summary>Responde la instantánea autorizada de los dispositivos vigentes. Las sesiones activas se agregan con las demostraciones.</summary>
+    /// <summary>Responde la instantánea autorizada de los dispositivos vigentes y de las demostraciones vigentes con sus copias.</summary>
     public async Task ResponderSyncAsync(SyncRequestMensaje solicitud, CancellationToken ct)
     {
         if (solicitud.SchemaVersion != 1 || solicitud.SolicitudId == Guid.Empty)
@@ -78,9 +81,13 @@ public sealed partial class InventarioSensores(
         var devices = (await operaciones.InventarioAsync(ct))
             .Select(d => new SensorInventario(d.HogarId, d.DispositivoId, d.Revision, d.Config()!))
             .ToList();
+        var sesiones = new List<SesionInventario>();
+        foreach (var s in await simulaciones.ActivasAsync(ct))
+            sesiones.Add(new SesionInventario(s.Id, s.HogarId, s.Velocidad, s.InicioVirtualUtc, s.Revision, s.UltimoTickConfirmado,
+                [.. (await simulaciones.DispositivosAsync(s.Id, ct)).Select(d => d.Snapshot())]));
         // La revisión del inventario identifica la instantánea: milisegundos UTC, creciente entre respuestas.
         var inventarioRevision = new DateTimeOffset(ahora).ToUnixTimeMilliseconds();
-        await canal.PublicarInventarioAsync(new SyncResponseMensaje(1, Guid.NewGuid(), solicitud.SolicitudId, inventarioRevision, devices, [], ahora), ct);
+        await canal.PublicarInventarioAsync(new SyncResponseMensaje(1, Guid.NewGuid(), solicitud.SolicitudId, inventarioRevision, devices, sesiones, ahora), ct);
     }
 
     private async Task AvisarAsync(int hogarId, EstadoSensorEvento evento, CancellationToken ct)

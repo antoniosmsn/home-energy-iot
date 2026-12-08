@@ -59,6 +59,12 @@ builder.Services.AddScoped<HomeEnergy.Modules.Energy.BusinessLogic.EnergyService
 builder.Services.AddScoped<InventarioSensores>();
 builder.Services.AddSingleton<EstadoSimulador>();
 builder.Services.AddHostedService<HomeEnergy.Api.Workers.PublicadorOperacionesWorker>();
+builder.Services.AddScoped<HomeEnergy.Modules.Simulation.Repositories.ISimulacionRepository, HomeEnergy.Modules.Simulation.Repositories.SimulacionRepository>();
+builder.Services.AddSingleton<HomeEnergy.Modules.Simulation.BusinessLogic.AvisosSimulacion>();
+builder.Services.AddSingleton<HomeEnergy.Modules.Simulation.BusinessLogic.INotificadorSimulacion>(sp => (SignalRConsumoNotifier)sp.GetRequiredService<IConsumoNotifier>());
+builder.Services.AddScoped<HomeEnergy.Modules.Simulation.BusinessLogic.SimulacionesService>();
+builder.Services.AddScoped<HomeEnergy.Modules.Simulation.BusinessLogic.CoordinadorSimulaciones>();
+builder.Services.AddHostedService<HomeEnergy.Api.Workers.CoordinadorSimulacionesWorker>();
 
 // Identidad: ASP.NET Core Identity con almacenes Dapper y verificador Argon2id (RNF-06); sesiones JWT revocables.
 builder.Services.AddScoped<IIdentityRepository, IdentityRepository>();

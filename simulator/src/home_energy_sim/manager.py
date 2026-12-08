@@ -5,6 +5,11 @@ su revisión monotónica: una revisión igual o menor a la conocida se acusa ``i
 cancela solo esa tarea y deja una marca que impide que un alta obsoleta la reviva. Al conectar o reconectar se pide
 la instantánea autorizada (sync/request, reintentada cada 5 s hasta recibir respuesta); mientras tanto las
 configuraciones recibidas se encolan y se aplican después de reconciliar, en orden de revisión.
+
+Las demostraciones (``simulations/config``, RF-35) corren como tareas aparte, una por sesión: ``start`` la crea,
+``stop`` la cancela y ``avance`` le da crédito. La instantánea trae las sesiones vigentes: se reanudan desde el paso
+siguiente al último confirmado y se detienen las que ya no figuran; un start o stop recibido mientras se espera la
+instantánea se aplica después de reconciliar, porque la instantánea pudo tomarse antes que él.
 """
 
 import asyncio
@@ -14,7 +19,11 @@ import uuid
 from collections.abc import Callable
 
 from .clock import Clock
-from .contracts import DEVICES_ACK, DEVICES_CONFIG, SYNC_REQUEST, SYNC_RESPONSE, build_ack, build_sync_request
+from datetime import datetime
+
+from .contracts import (DEVICES_ACK, DEVICES_CONFIG, SIMULATIONS_ACK, SIMULATIONS_CONFIG, SYNC_REQUEST, SYNC_RESPONSE, build_ack,
+                        build_simulation_ack, build_sync_request)
+from .demo import DemoSession
 from .instance import DeviceInstance, Publisher
 from .profile import Perfil, perfil_desde_config
 
@@ -41,6 +50,9 @@ class SensorManager:
         self._solicitudes: set[str] = set()  # todas las de esta sincronización: vale la primera respuesta que llegue
         self._solicitud_enviada = None
         self._cola: list[dict] = []
+        self.demos: dict[str, DemoSession] = {}
+        self._cola_demos: list[dict] = []  # start/stop recibidos durante la sync: se aplican después de reconciliar
+        self._tareas_demo: dict[str, asyncio.Task] = {}
 
     @property
     def tareas_activas(self) -> int:
@@ -48,12 +60,13 @@ class SensorManager:
 
     @property
     def instancias_activas(self) -> int:
-        return len(self.instances)
+        """Instancias del modo normal más las copias de las demostraciones."""
+        return len(self.instances) + sum(d.instancias for d in self.demos.values())
 
     @property
     def contextos_activos(self) -> int:
-        """Contexto normal (las sesiones de demostración se agregan con la tarea 6)."""
-        return 1 if self.instances else 0
+        """Contexto normal (si tiene instancias) más una por demostración."""
+        return (1 if self.instances else 0) + len(self.demos)
 
     @property
     def sincronizando(self) -> bool:
@@ -66,6 +79,8 @@ class SensorManager:
             self.handle_config(payload)
         elif topic == SYNC_RESPONSE:
             self.handle_sync_response(payload)
+        elif topic == SIMULATIONS_CONFIG:
+            self.handle_simulation(payload)
         else:
             log.warning("Topic inesperado descartado: %s", topic)
 
@@ -113,11 +128,15 @@ class SensorManager:
             log.info("Respuesta de inventario de otra solicitud ignorada")
             return
         self.reconcile(msg.get("devices") or [])
+        self.reconcile_demos(msg.get("activeSimulations") or [])
         self._solicitud = None
         self._solicitudes.clear()
         cola, self._cola = sorted(self._cola, key=lambda m: m["revision"]), []
         for m in cola:
             self._acusar(self.apply_config(m))
+        demos, self._cola_demos = self._cola_demos, []
+        for m in demos:
+            self.handle_simulation(m)
         log.info("Inventario reconciliado: %s instancias", len(self.instances))
 
     def reconcile(self, devices: list[dict]) -> None:
@@ -138,7 +157,90 @@ class SensorManager:
             elif revision > inst.revision:
                 inst.actualizar(revision, perfil)
 
+    # --- demostraciones ------------------------------------------------------------------------------------------
+
+    def handle_simulation(self, msg: dict) -> None:
+        sesion, op = msg.get("sesionSimulacionId"), msg.get("operacionId")
+        if not isinstance(sesion, str) or not isinstance(op, str):
+            log.warning("simulations/config sin sesión u operación: descartado")
+            return
+        accion = msg.get("accion")
+        if self.sincronizando and accion in ("start", "stop"):
+            self._cola_demos.append(msg)
+            return
+        if accion == "avance":
+            demo = self.demos.get(sesion)
+            if demo is not None and isinstance(msg.get("tickConfirmado"), int):
+                demo.confirmar(msg["tickConfirmado"])
+            return
+        try:
+            if msg.get("schemaVersion") != 1:
+                raise ValueError(f"schemaVersion {msg.get('schemaVersion')} no soportada")
+            match accion:
+                case "start":
+                    resultado = self._iniciar_demo(msg, desde_tick=0) if sesion not in self.demos else "ignored"
+                case "stop":
+                    resultado = "applied" if self._detener_demo(sesion) else "ignored"
+                case otra:
+                    raise ValueError(f"Acción «{otra}» desconocida")
+        except (KeyError, TypeError, ValueError) as ex:
+            log.warning("Orden de demostración inválida (%s): %s", sesion, ex)
+            self._publisher.publish_json(SIMULATIONS_ACK, build_simulation_ack(op, sesion, "error", str(ex) or type(ex).__name__,
+                                                                               self._clock.now_utc()), qos=1)
+            return
+        self._publisher.publish_json(SIMULATIONS_ACK, build_simulation_ack(op, sesion, resultado, enviado_utc=self._clock.now_utc()), qos=1)
+
+    def reconcile_demos(self, sesiones: list[dict]) -> None:
+        """Detiene las demostraciones que ya no están vigentes y reanuda las que falten desde tickConfirmado + 1."""
+        vigentes = {s.get("sesionSimulacionId"): s for s in sesiones if isinstance(s, dict)}
+        for sesion in [s for s in self.demos if s not in vigentes]:
+            self._detener_demo(sesion)
+        for sesion, s in vigentes.items():
+            if sesion in self.demos:
+                if isinstance(s.get("tickConfirmado"), int):
+                    self.demos[sesion].confirmar(s["tickConfirmado"])
+                continue
+            try:
+                tick = s.get("tickConfirmado")
+                self._iniciar_demo(s, desde_tick=(tick + 1) if isinstance(tick, int) else 0)
+            except (KeyError, TypeError, ValueError) as ex:
+                log.warning("Demostración del inventario descartada (%s): %s", sesion, ex)
+
+    def _iniciar_demo(self, msg: dict, desde_tick: int) -> str:
+        sesion = msg["sesionSimulacionId"]
+        inicio = datetime.fromisoformat(str(msg["inicioVirtualUtc"]).replace("Z", "+00:00"))
+        demo = DemoSession(sesion, int(msg["hogarId"]), int(msg["velocidad"]), inicio, int(msg["revision"]), list(msg["deviceSnapshots"]),
+                           self._publisher, self._clock, self._rng_factory(hash(sesion)), desde_tick=desde_tick)
+        self.demos[sesion] = demo
+        self._tareas_demo[sesion] = asyncio.create_task(self._supervisar_demo(demo), name=f"demo-{sesion}")
+        log.info("Demostración %s iniciada a %s× desde el paso %s", sesion, demo.reloj.velocidad, desde_tick)
+        return "applied"
+
+    def _detener_demo(self, sesion: str) -> bool:
+        demo = self.demos.pop(sesion, None)
+        tarea = self._tareas_demo.pop(sesion, None)
+        if tarea is not None:
+            tarea.cancel()
+        return demo is not None
+
+    async def _supervisar_demo(self, demo: DemoSession) -> None:
+        """Una excepción reinicia la sesión desde el paso siguiente al último confirmado."""
+        while True:
+            try:
+                await demo.run()
+                return
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("La demostración %s falló; se reanuda en %s s", demo.sesion_id, REINICIO_INSTANCIA_SEGUNDOS)
+                await self._clock.sleep(REINICIO_INSTANCIA_SEGUNDOS)
+
     async def close(self) -> None:
+        for sesion in list(self.demos):
+            tarea = self._tareas_demo.get(sesion)
+            self._detener_demo(sesion)
+            if tarea is not None:
+                await asyncio.gather(tarea, return_exceptions=True)
         tareas = list(self._tareas.values())
         for t in tareas:
             t.cancel()
@@ -166,6 +268,8 @@ class SensorManager:
             return "ignored"
         self._bajas[dispositivo] = max(self._bajas.get(dispositivo, 0), revision)
         self._detener(dispositivo)
+        for demo in self.demos.values():
+            demo.quitar_dispositivo(dispositivo)
         return "applied"
 
     def _crear(self, hogar: int, dispositivo: int, revision: int, perfil: Perfil) -> None:

@@ -16,12 +16,13 @@ public sealed class TelemetryServiceTests
     private readonly FakeMedicionRepository _mediciones = new();
     private readonly FakeBitacora _bitacora = new();
     private readonly MonitorSensoresTests.FakeNotifier _notifier = new();
+    private readonly FakeTimeProvider _reloj = new(new DateTimeOffset(Ahora));
     private readonly TelemetryService _service;
 
     public TelemetryServiceTests()
     {
-        _service = new TelemetryService(_mediciones, _bitacora, _notifier,
-            new FakeTimeProvider(new DateTimeOffset(Ahora)), NullLogger<TelemetryService>.Instance);
+        _service = new TelemetryService(_mediciones, _bitacora, _notifier, _reloj, NullLogger<TelemetryService>.Instance,
+            new HomeEnergy.Modules.Simulation.BusinessLogic.AvisosSimulacion());
     }
 
     private static MedicionMensaje Muestra(decimal potenciaW = 1000m, int hogarId = 1, int dispositivoId = 7, int schemaVersion = 1, Guid? mensajeId = null) =>
@@ -99,6 +100,30 @@ public sealed class TelemetryServiceTests
         Assert.IsType<ResultadoMedicion.Aceptada>(r);
         Assert.Single(_mediciones.Registradas);
         Assert.Equal((1, (Guid?)sesion, new ConsumoActualizadoEvento(7, 1000m, 0.5m, m.InstanteUtc, $"sim:{sesion}")), Assert.Single(_notifier.Consumos));
+    }
+
+    [Fact]
+    public async Task Consumo_de_una_demostracion_se_avisa_como_maximo_cada_5_s_por_dispositivo_y_el_normal_siempre()
+    {
+        var sesion = Guid.NewGuid();
+        var avisos = new List<Guid?>();
+        foreach (var (m, segundos) in new[]
+                 {
+                     (Muestra() with { SesionSimulacionId = sesion }, 0.0),
+                     (Muestra() with { SesionSimulacionId = sesion }, 4.0),
+                     (Muestra(dispositivoId: 8) with { SesionSimulacionId = sesion }, 0.0),
+                     (Muestra(), 0.0),
+                     (Muestra(), 0.0),
+                     (Muestra() with { SesionSimulacionId = sesion }, 1.0),
+                 })
+        {
+            _reloj.Advance(TimeSpan.FromSeconds(segundos));
+            _mediciones.Siguiente = new RegistroMedicion("INSERTADA", null, 3, Integrada: true, ConsumoHoyKWh: 0.5m, CambioAActivo: false);
+            await Procesar(m, topicDispositivo: m.DispositivoId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        Assert.Equal([(sesion, 7), (sesion, 8), (null, 7), (null, 7), (sesion, 7)],
+            _notifier.Consumos.Select(c => (c.Sesion, c.Evento.DispositivoId)));
     }
 
     [Fact]

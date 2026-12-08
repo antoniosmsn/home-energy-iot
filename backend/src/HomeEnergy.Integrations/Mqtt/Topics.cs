@@ -8,7 +8,10 @@ public static class Topics
     public const string SyncRequest = "energy/v1/devices/sync/request";
     public const string SyncResponse = "energy/v1/devices/sync/response";
     public const string SimulatorStatus = "energy/v1/simulator/status";
+    public const string SimulationsConfig = "energy/v1/simulations/config";
+    public const string SimulationsAck = "energy/v1/simulations/ack";
+    public const string SimulationsTickAck = "energy/v1/simulations/tick-ack";
 
     /// <summary>Suscripciones del backend, todas con QoS 1.</summary>
-    public static readonly string[] Suscripciones = [TelemetryTopic.SubscriptionFilter, DevicesAck, SyncRequest, SimulatorStatus];
+    public static readonly string[] Suscripciones = [TelemetryTopic.SubscriptionFilter, DevicesAck, SyncRequest, SimulatorStatus, SimulationsAck, SimulationsTickAck];
 }

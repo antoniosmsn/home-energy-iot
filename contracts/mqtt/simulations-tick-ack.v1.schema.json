@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/antoniosmsn/home-energy-iot/contracts/mqtt/simulations-tick-ack.v1.schema.json",
+  "title": "Paso de una demostración v1 (energy/v1/simulations/tick-ack)",
+  "description": "Sección XVI-G-5 y hallazgo H-020. Python declara cada paso de 5 s virtuales después de publicar sus muestras: el backend lo confirma cuando integró esa cantidad. Un paso sin confirmar se vuelve a declarar cada 2 s reales.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "mensajeId", "sesionSimulacionId", "tick", "instanteVirtualUtc", "estado", "comandosPendientes", "muestras", "enviadoUtc"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "mensajeId": { "type": "string", "format": "uuid" },
+    "sesionSimulacionId": { "type": "string", "format": "uuid" },
+    "tick": { "type": "integer", "minimum": 0, "description": "instanteVirtualUtc = inicioVirtualUtc + 5 s × tick" },
+    "instanteVirtualUtc": { "type": "string", "format": "date-time", "pattern": "Z$" },
+    "estado": { "enum": ["activa", "esperando"], "description": "esperando: alcanzó el límite de 12 pasos sin confirmar" },
+    "comandosPendientes": { "type": "integer", "minimum": 0 },
+    "muestras": { "type": "integer", "minimum": 0, "maximum": 6, "description": "Muestras publicadas para este paso (los sensores desconectados no publican)" },
+    "enviadoUtc": { "type": "string", "format": "date-time", "pattern": "Z$" }
+  }
+}

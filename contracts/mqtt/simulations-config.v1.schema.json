@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/antoniosmsn/home-energy-iot/contracts/mqtt/simulations-config.v1.schema.json",
+  "title": "Orden de una sesión de demostración v1 (energy/v1/simulations/config)",
+  "description": "Sección XVI-G-5 y hallazgo H-020. start y stop se reenvían cada 5 s hasta un acuse con la misma operacionId. avance no lleva acuse: confirma hasta qué paso integró el backend (crédito) y se repite cada segundo como señal de vida; Python no genera más de 12 pasos de 5 s virtuales por delante de tickConfirmado.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "mensajeId", "operacionId", "sesionSimulacionId", "hogarId", "accion", "velocidad", "inicioVirtualUtc", "deviceSnapshots", "revision", "tickConfirmado", "enviadoUtc"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "mensajeId": { "type": "string", "format": "uuid" },
+    "operacionId": { "type": "string", "format": "uuid", "description": "En avance coincide con mensajeId" },
+    "sesionSimulacionId": { "type": "string", "format": "uuid" },
+    "hogarId": { "type": "integer", "minimum": 1 },
+    "accion": { "enum": ["start", "stop", "avance"] },
+    "velocidad": { "description": "Segundos virtuales por segundo real; null solo en un stop de una sesión ya eliminada", "enum": [1, 60, 360, 1440, null] },
+    "inicioVirtualUtc": { "type": ["string", "null"], "format": "date-time", "pattern": "Z$" },
+    "deviceSnapshots": {
+      "type": "array",
+      "maxItems": 6,
+      "description": "Copias de la configuración (solo en start; vacío en stop y avance)",
+      "items": { "$ref": "devices-sync.v1.schema.json#/$defs/sensor" }
+    },
+    "revision": { "type": ["integer", "null"], "minimum": 1 },
+    "tickConfirmado": { "type": ["integer", "null"], "minimum": 0, "description": "Último paso cuyas muestras integró el backend; null si aún ninguno" },
+    "enviadoUtc": { "type": "string", "format": "date-time", "pattern": "Z$" }
+  }
+}

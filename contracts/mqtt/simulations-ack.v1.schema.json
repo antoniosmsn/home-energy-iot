@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/antoniosmsn/home-energy-iot/contracts/mqtt/simulations-ack.v1.schema.json",
+  "title": "Acuse de una orden de demostración v1 (energy/v1/simulations/ack)",
+  "description": "Sección XVI-G-5. Python confirma start o stop: applied, ignored (ya estaba aplicada) o error (el start no pudo iniciarse: la sesión queda interrumpida).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "mensajeId", "operacionId", "sesionSimulacionId", "resultado", "enviadoUtc"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "mensajeId": { "type": "string", "format": "uuid" },
+    "operacionId": { "type": "string", "format": "uuid" },
+    "sesionSimulacionId": { "type": "string", "format": "uuid" },
+    "resultado": { "enum": ["applied", "ignored", "error"] },
+    "error": { "type": "string", "maxLength": 200 },
+    "enviadoUtc": { "type": "string", "format": "date-time", "pattern": "Z$" }
+  }
+}

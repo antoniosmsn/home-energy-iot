@@ -4,6 +4,8 @@ using System.Text.Json;
 using System.Threading.Channels;
 using HomeEnergy.Modules.Devices.BusinessLogic;
 using HomeEnergy.Modules.Devices.Models;
+using HomeEnergy.Modules.Simulation.BusinessLogic;
+using HomeEnergy.Modules.Simulation.Models;
 using HomeEnergy.Modules.Telemetry.BusinessLogic;
 using HomeEnergy.Modules.Telemetry.Models;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,7 +20,8 @@ namespace HomeEnergy.Integrations.Mqtt;
 
 /// <summary>
 /// Conexión única del backend con el broker (XVI-G). Recibe telemetría (RF-09), acuses de aprovisionamiento y
-/// solicitudes de inventario (RF-32) y el estado del simulador; publica configuración e inventario con QoS 1.
+/// solicitudes de inventario (RF-32), acuses y pasos de las demostraciones (RF-35) y el estado del simulador; publica
+/// configuración, inventario y órdenes de demostración con QoS 1.
 /// Si el broker no está o se cae, reintenta cada <see cref="MqttOptions.ReconnectDelay"/> y vuelve a suscribirse
 /// (RNF-09). Un mensaje inválido se registra y se descarta.
 /// </summary>
@@ -30,10 +33,13 @@ public sealed partial class MqttBus(
 {
     private readonly MqttOptions _options = options.Value;
 
-    // Las respuestas de inventario se publican fuera del manejador de recepción: publicar con QoS 1 dentro de él
-    // esperaría un PUBACK que el mismo ciclo de recepción tiene que procesar.
-    private readonly Channel<SyncRequestMensaje> _solicitudesSync =
-        Channel.CreateBounded<SyncRequestMensaje>(new BoundedChannelOptions(16) { FullMode = BoundedChannelFullMode.DropOldest });
+    // Lo que publica como respuesta (inventario, avance de una demostración) se procesa fuera del manejador de recepción:
+    // publicar con QoS 1 dentro de él esperaría un PUBACK que el mismo ciclo de recepción tiene que procesar. Si la cola
+    // se llena se descarta lo más viejo: Python repite la solicitud de inventario y los pasos sin confirmar.
+    private sealed record Trabajo(string Topic, Guid MensajeId, Func<IServiceProvider, CancellationToken, Task> Accion);
+
+    private readonly Channel<Trabajo> _trabajos =
+        Channel.CreateBounded<Trabajo>(new BoundedChannelOptions(1024) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
 
     private volatile IMqttClient? _client;
     private volatile bool _conectado;
@@ -43,6 +49,8 @@ public sealed partial class MqttBus(
     public Task PublicarConfigAsync(DeviceConfigMensaje mensaje, CancellationToken ct) => PublicarAsync(Topics.DevicesConfig, mensaje, ct);
 
     public Task PublicarInventarioAsync(SyncResponseMensaje mensaje, CancellationToken ct) => PublicarAsync(Topics.SyncResponse, mensaje, ct);
+
+    public Task PublicarSimulacionAsync(SimulationConfigMensaje mensaje, CancellationToken ct) => PublicarAsync(Topics.SimulationsConfig, mensaje, ct);
 
     private async Task PublicarAsync<T>(string topic, T mensaje, CancellationToken ct)
     {
@@ -72,7 +80,7 @@ public sealed partial class MqttBus(
         };
         _client = client;
         var connectOptions = CrearOpciones(ca);
-        var sync = AtenderSolicitudesSyncAsync(stoppingToken);
+        var trabajos = AtenderTrabajosAsync(stoppingToken);
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -116,27 +124,26 @@ public sealed partial class MqttBus(
         }
 
         Conectado = false;
-        _solicitudesSync.Writer.TryComplete();
-        await sync;
+        _trabajos.Writer.TryComplete();
+        await trabajos;
         _client = null;
         if (client.IsConnected)
             await client.DisconnectAsync(new MqttClientDisconnectOptionsBuilder().Build(), CancellationToken.None);
     }
 
-    private async Task AtenderSolicitudesSyncAsync(CancellationToken stoppingToken)
+    private async Task AtenderTrabajosAsync(CancellationToken stoppingToken)
     {
         try
         {
-            await foreach (var solicitud in _solicitudesSync.Reader.ReadAllAsync(stoppingToken))
+            await foreach (var t in _trabajos.Reader.ReadAllAsync(stoppingToken))
             {
                 try
                 {
-                    await EnScopeConReintentosAsync<InventarioSensores>(Topics.SyncRequest, solicitud.MensajeId,
-                        (s, ct) => s.ResponderSyncAsync(solicitud, ct), stoppingToken);
+                    await EnScopeConReintentosAsync(t.Topic, t.MensajeId, t.Accion, stoppingToken);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    LogErrorProcesando(logger, ex, Topics.SyncRequest);
+                    LogErrorProcesando(logger, ex, t.Topic);
                 }
             }
         }
@@ -189,7 +196,17 @@ public sealed partial class MqttBus(
                     await EnScopeConReintentosAsync<InventarioSensores>(topic, acuse.MensajeId, (s, ct) => s.ProcesarAcuseAsync(acuse, ct), stoppingToken);
                     break;
                 case Topics.SyncRequest:
-                    _solicitudesSync.Writer.TryWrite(Leer<SyncRequestMensaje>(payload));
+                    var solicitud = Leer<SyncRequestMensaje>(payload);
+                    Encolar<InventarioSensores>(topic, solicitud.MensajeId, (s, ct) => s.ResponderSyncAsync(solicitud, ct));
+                    break;
+                case Topics.SimulationsTickAck:
+                    var paso = Leer<TickAckMensaje>(payload);
+                    Encolar<CoordinadorSimulaciones>(topic, paso.MensajeId, (s, ct) => s.ProcesarTickAckAsync(paso, ct));
+                    break;
+                case Topics.SimulationsAck:
+                    var acuseSimulacion = Leer<SimulationAckMensaje>(payload);
+                    await EnScopeConReintentosAsync<CoordinadorSimulaciones>(topic, acuseSimulacion.MensajeId,
+                        (s, ct) => s.ProcesarAcuseAsync(acuseSimulacion, ct), stoppingToken);
                     break;
                 case Topics.SimulatorStatus:
                     estadoSimulador.Actualizar(Leer<SimulatorStatusMensaje>(payload));
@@ -216,6 +233,9 @@ public sealed partial class MqttBus(
         }
     }
 
+    private void Encolar<TServicio>(string topic, Guid mensajeId, Func<TServicio, CancellationToken, Task> accion) where TServicio : notnull =>
+        _trabajos.Writer.TryWrite(new Trabajo(topic, mensajeId, (sp, ct) => accion(sp.GetRequiredService<TServicio>(), ct)));
+
     private static T Leer<T>(byte[] payload) =>
         JsonSerializer.Deserialize<T>(payload, MedicionMensaje.JsonOptions) ?? throw new JsonException("payload vacío");
 
@@ -223,15 +243,19 @@ public sealed partial class MqttBus(
     /// MQTTnet confirma (PUBACK) cuando el manejador termina, así que un error transitorio (SQL Server caído un
     /// momento) se reintenta aquí antes de soltar el mensaje. El reproceso es seguro: mensajeId y operacionId deduplican.
     /// </summary>
-    private async Task EnScopeConReintentosAsync<TServicio>(string topic, Guid mensajeId, Func<TServicio, CancellationToken, Task> accion,
-        CancellationToken stoppingToken) where TServicio : notnull
+    private Task EnScopeConReintentosAsync<TServicio>(string topic, Guid mensajeId, Func<TServicio, CancellationToken, Task> accion,
+        CancellationToken stoppingToken) where TServicio : notnull =>
+        EnScopeConReintentosAsync(topic, mensajeId, (sp, ct) => accion(sp.GetRequiredService<TServicio>(), ct), stoppingToken);
+
+    private async Task EnScopeConReintentosAsync(string topic, Guid mensajeId, Func<IServiceProvider, CancellationToken, Task> accion,
+        CancellationToken stoppingToken)
     {
         for (var intento = 0; ; intento++)
         {
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
-                await accion(scope.ServiceProvider.GetRequiredService<TServicio>(), stoppingToken);
+                await accion(scope.ServiceProvider, stoppingToken);
                 return;
             }
             catch (Exception ex) when (ex is not OperationCanceledException && intento < EsperasReintento.Length)

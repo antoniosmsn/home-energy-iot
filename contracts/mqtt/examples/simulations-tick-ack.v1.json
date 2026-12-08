@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "mensajeId": "3e4f5061-7283-494a-b5c6-d7e8f9011223",
+  "sesionSimulacionId": "2d3e4f50-6172-4839-a4b5-c6d7e8f90112",
+  "tick": 12,
+  "instanteVirtualUtc": "2026-12-07T06:01:00.000Z",
+  "estado": "activa",
+  "comandosPendientes": 0,
+  "muestras": 2,
+  "enviadoUtc": "2026-12-08T18:00:02.000Z"
+}
