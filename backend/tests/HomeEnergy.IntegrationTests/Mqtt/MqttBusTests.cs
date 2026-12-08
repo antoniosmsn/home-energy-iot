@@ -76,6 +76,7 @@ public sealed class MqttBusTests
     {
         public Task ConsumoActualizadoAsync(int hogarId, Guid? sesionSimulacionId, ConsumoActualizadoEvento evento, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task EstadoSensorCambiadoAsync(int hogarId, Guid? sesionSimulacionId, EstadoSensorEvento evento, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task ComandoCambiadoAsync(int hogarId, Guid? sesionSimulacionId, HomeEnergy.Modules.Automation.Models.ComandoEvento evento, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task AlertaCreadaAsync(int hogarId, Guid? sesionSimulacionId, HomeEnergy.Modules.Alerts.Models.AlertaEvento evento, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 

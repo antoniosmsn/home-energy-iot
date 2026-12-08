@@ -2,6 +2,9 @@ using System.Buffers;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Threading.Channels;
+using System.Globalization;
+using HomeEnergy.Modules.Automation.BusinessLogic;
+using HomeEnergy.Modules.Automation.Models;
 using HomeEnergy.Modules.Devices.BusinessLogic;
 using HomeEnergy.Modules.Devices.Models;
 using HomeEnergy.Modules.Simulation.BusinessLogic;
@@ -51,6 +54,9 @@ public sealed partial class MqttBus(
     public Task PublicarInventarioAsync(SyncResponseMensaje mensaje, CancellationToken ct) => PublicarAsync(Topics.SyncResponse, mensaje, ct);
 
     public Task PublicarSimulacionAsync(SimulationConfigMensaje mensaje, CancellationToken ct) => PublicarAsync(Topics.SimulationsConfig, mensaje, ct);
+
+    public Task PublicarComandoAsync(DeviceCommandMensaje mensaje, CancellationToken ct) =>
+        PublicarAsync(Topics.DevicesCommand(mensaje.HogarId, mensaje.DispositivoId), mensaje, ct);
 
     private async Task PublicarAsync<T>(string topic, T mensaje, CancellationToken ct)
     {
@@ -210,6 +216,18 @@ public sealed partial class MqttBus(
                     break;
                 case Topics.SimulatorStatus:
                     estadoSimulador.Actualizar(Leer<SimulatorStatusMensaje>(payload));
+                    break;
+                case var _ when Topics.EsCommandAck(topic, out var hogarAck, out var dispositivoAck):
+                    var acuseComando = Leer<CommandAckMensaje>(payload);
+                    // El tópico y el cuerpo deben coincidir: otro hogar no puede acusar órdenes ajenas.
+                    if (hogarAck != acuseComando.HogarId.ToString(CultureInfo.InvariantCulture)
+                        || dispositivoAck != acuseComando.DispositivoId.ToString(CultureInfo.InvariantCulture))
+                    {
+                        LogTopicInvalido(logger, topic);
+                        return;
+                    }
+                    await EnScopeConReintentosAsync<ComandosService>(topic, acuseComando.MensajeId,
+                        (s, ct) => s.ProcesarAcuseAsync(acuseComando, ct), stoppingToken);
                     break;
                 default:
                     if (!TelemetryTopic.TryParse(topic, out var hogarId, out var dispositivoId))

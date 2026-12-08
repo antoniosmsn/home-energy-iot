@@ -19,6 +19,9 @@ public sealed class SignalRConsumoNotifier(IHubContext<EnergyHub> hub) : IConsum
     public Task AlertaCreadaAsync(int hogarId, Guid? sesionSimulacionId, AlertaEvento evento, CancellationToken cancellationToken) =>
         hub.Clients.Group(Grupo(hogarId, sesionSimulacionId)).SendAsync(EnergyHub.AlertCreated, evento, cancellationToken);
 
+    public Task ComandoCambiadoAsync(int hogarId, Guid? sesionSimulacionId, HomeEnergy.Modules.Automation.Models.ComandoEvento evento, CancellationToken cancellationToken) =>
+        hub.Clients.Group(Grupo(hogarId, sesionSimulacionId)).SendAsync(EnergyHub.CommandStatusChanged, evento, cancellationToken);
+
     public Task EstadoSimulacionAsync(int hogarId, EstadoSimulacionEvento evento, CancellationToken ct) =>
         hub.Clients.Group(EnergyHub.GrupoSesion(hogarId, evento.Id)).SendAsync(EnergyHub.SimulationStatusChanged, evento, ct);
 

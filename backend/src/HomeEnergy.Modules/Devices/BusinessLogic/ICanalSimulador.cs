@@ -1,3 +1,4 @@
+using HomeEnergy.Modules.Automation.Models;
 using HomeEnergy.Modules.Devices.Models;
 using HomeEnergy.Modules.Simulation.Models;
 
@@ -9,4 +10,7 @@ public interface ICanalSimulador
     Task PublicarConfigAsync(DeviceConfigMensaje mensaje, CancellationToken ct);
     Task PublicarInventarioAsync(SyncResponseMensaje mensaje, CancellationToken ct);
     Task PublicarSimulacionAsync(SimulationConfigMensaje mensaje, CancellationToken ct);
+
+    /// <summary>Orden de encendido o apagado en energy/v1/devices/command/{hogarId}/{dispositivoId} (XVI-G-4).</summary>
+    Task PublicarComandoAsync(DeviceCommandMensaje mensaje, CancellationToken ct);
 }

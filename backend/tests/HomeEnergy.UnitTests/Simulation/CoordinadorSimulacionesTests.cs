@@ -175,6 +175,8 @@ public sealed class CoordinadorSimulacionesTests
             return Task.CompletedTask;
         }
 
+        public Task PublicarComandoAsync(HomeEnergy.Modules.Automation.Models.DeviceCommandMensaje mensaje, CancellationToken ct) => Task.CompletedTask;
+
         public Task PublicarSimulacionAsync(SimulationConfigMensaje mensaje, CancellationToken ct)
         {
             if (mensaje.SesionSimulacionId == FallarSesion)

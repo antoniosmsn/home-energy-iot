@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/antoniosmsn/home-energy-iot/contracts/mqtt/devices-command.v1.schema.json",
+  "title": "Orden de encendido o apagado v1 (energy/v1/devices/command/{hogarId}/{dispositivoId})",
+  "description": "Sección XVI-G-4. El backend la reenvía con el mismo comandoId hasta el acuse o hasta expiraUtc (10 s reales). Python aplica solo secuencias nuevas por dispositivo y contexto.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "mensajeId", "comandoId", "hogarId", "dispositivoId", "sesionSimulacionId", "revision", "secuencia", "accion", "origen", "expiraUtc", "enviadoUtc"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "mensajeId": { "type": "string", "format": "uuid" },
+    "comandoId": { "type": "string", "format": "uuid" },
+    "hogarId": { "type": "integer", "minimum": 1 },
+    "dispositivoId": { "type": "integer", "minimum": 1 },
+    "sesionSimulacionId": { "type": ["string", "null"], "format": "uuid" },
+    "revision": { "type": "integer", "minimum": 1 },
+    "secuencia": { "type": "integer", "minimum": 1 },
+    "accion": { "enum": ["encender", "apagar"] },
+    "origen": { "enum": ["manual", "horario", "limite"] },
+    "expiraUtc": { "type": "string", "format": "date-time", "pattern": "Z$" },
+    "enviadoUtc": { "type": "string", "format": "date-time", "pattern": "Z$" }
+  }
+}

@@ -46,6 +46,9 @@ builder.Services.AddScoped<IDispositivoRepository, DispositivoRepository>();
 builder.Services.AddScoped<ITipoDispositivoRepository, TipoDispositivoRepository>();
 builder.Services.AddScoped<DevicesService>();
 builder.Services.AddScoped<HomeEnergy.Modules.Alerts.Repositories.IAlertaRepository, HomeEnergy.Modules.Alerts.Repositories.AlertaRepository>();
+builder.Services.AddScoped<HomeEnergy.Modules.Automation.Repositories.IComandoRepository, HomeEnergy.Modules.Automation.Repositories.ComandoRepository>();
+builder.Services.AddScoped<HomeEnergy.Modules.Automation.BusinessLogic.ComandosService>();
+builder.Services.AddHostedService<HomeEnergy.Api.Workers.PublicadorComandosWorker>();
 builder.Services.AddScoped<IAdminRepository, AdminRepository>();
 builder.Services.AddScoped<AdminService>();
 

@@ -19,6 +19,7 @@ public sealed class EnergyHub(ConexionesHub conexiones, IIdentityRepository iden
     public const string SensorStatusChanged = nameof(SensorStatusChanged);
     public const string SimulationStatusChanged = nameof(SimulationStatusChanged);
     public const string AlertCreated = nameof(AlertCreated);
+    public const string CommandStatusChanged = nameof(CommandStatusChanged);
 
     public static string GrupoNormal(int hogarId) => $"hogar:{hogarId}:normal";
     public static string GrupoSesion(int hogarId, Guid sesionSimulacionId) => $"hogar:{hogarId}:sim:{sesionSimulacionId}";

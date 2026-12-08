@@ -14,4 +14,7 @@ public interface IConsumoNotifier
 
     /// <summary>AlertCreated al grupo del contexto (RF-18; RNF-07).</summary>
     Task AlertaCreadaAsync(int hogarId, Guid? sesionSimulacionId, AlertaEvento evento, CancellationToken cancellationToken);
+
+    /// <summary>CommandStatusChanged al grupo del contexto (RF-24, RF-31).</summary>
+    Task ComandoCambiadoAsync(int hogarId, Guid? sesionSimulacionId, Automation.Models.ComandoEvento evento, CancellationToken cancellationToken);
 }

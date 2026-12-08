@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using HomeEnergy.Modules.Automation.Models;
 using HomeEnergy.Modules.Devices.Models;
 using HomeEnergy.Modules.Simulation.Models;
 using HomeEnergy.Modules.Telemetry.Models;
@@ -110,5 +111,24 @@ public sealed class ContratosSimuladorTests
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<DeviceAckMensaje>(
             """{"schemaVersion":1,"mensajeId":"5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d","dispositivoId":1,"revision":2,"resultado":"applied","enviadoUtc":"2026-12-08T18:00:00Z"}""",
             MedicionMensaje.JsonOptions));
+    }
+
+    [Fact]
+    public void Orden_de_encendido_publicada_tiene_los_campos_del_esquema()
+    {
+        var mensaje = new DeviceCommandMensaje(1, Guid.NewGuid(), Guid.NewGuid(), 1, 7, null, 2, 3, "apagar", "manual", Instante.AddSeconds(10), Instante);
+
+        Assert.Equal(Requeridas(Esquema("devices-command.v1.schema.json")), Claves(mensaje));
+        Assert.Contains("\"sesionSimulacionId\":null", JsonSerializer.Serialize(mensaje, MedicionMensaje.JsonOptions));
+    }
+
+    [Fact]
+    public void Acuse_de_orden_de_Python_se_deserializa()
+    {
+        var acuse = JsonSerializer.Deserialize<CommandAckMensaje>(Contrato("examples/devices-command-ack.v1.json"), MedicionMensaje.JsonOptions)!;
+
+        Assert.Equal((Guid.Parse("7f8a3c51-1b22-4f0e-9a4c-0d3e2b1a5c66"), 7, 3L, "applied", (bool?)false, (Guid?)null),
+            (acuse.ComandoId, acuse.DispositivoId, acuse.Secuencia, acuse.Resultado, acuse.EstadoConfirmado, acuse.SesionSimulacionId));
+        Assert.Equal(Requeridas(Esquema("devices-command-ack.v1.schema.json")), Claves(acuse with { Error = null }).Where(k => k != "error").ToArray());
     }
 }

@@ -3,7 +3,7 @@
 user simulator
 topic write energy/v1/telemetry/#
 topic write energy/v1/devices/ack
-topic write energy/v1/devices/commandack/#
+topic write energy/v1/devices/command-ack/#
 topic write energy/v1/devices/sync/request
 topic write energy/v1/simulations/ack
 topic write energy/v1/simulations/tick-ack
@@ -16,7 +16,7 @@ topic read energy/v1/simulations/config
 user backend
 topic read energy/v1/telemetry/#
 topic read energy/v1/devices/ack
-topic read energy/v1/devices/commandack/#
+topic read energy/v1/devices/command-ack/#
 topic read energy/v1/devices/sync/request
 topic read energy/v1/simulations/ack
 topic read energy/v1/simulations/tick-ack

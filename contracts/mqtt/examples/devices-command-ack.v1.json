@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "mensajeId": "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9",
+  "comandoId": "7f8a3c51-1b22-4f0e-9a4c-0d3e2b1a5c66",
+  "hogarId": 1,
+  "dispositivoId": 7,
+  "sesionSimulacionId": null,
+  "revision": 2,
+  "secuencia": 3,
+  "resultado": "applied",
+  "estadoConfirmado": false,
+  "instanteAplicacionUtc": "2026-12-08T18:00:00.400Z",
+  "enviadoUtc": "2026-12-08T18:00:00.410Z"
+}

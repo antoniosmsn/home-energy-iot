@@ -188,6 +188,8 @@ public sealed class InventarioSensoresTests
             return Task.CompletedTask;
         }
 
+        public Task PublicarComandoAsync(HomeEnergy.Modules.Automation.Models.DeviceCommandMensaje mensaje, CancellationToken ct) => Task.CompletedTask;
+
         public Task PublicarSimulacionAsync(SimulationConfigMensaje mensaje, CancellationToken ct) => Task.CompletedTask;
     }
 }
