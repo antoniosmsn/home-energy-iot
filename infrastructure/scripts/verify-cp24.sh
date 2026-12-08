@@ -70,11 +70,13 @@ comprobar() {
   if [[ $broker == TLSv1.* ]]; then ok "broker MQTT con TLS validado por la CA ($broker)"; else falla "TLS del broker: $broker"; fi
   publicados=$(docker ps --filter "label=com.docker.compose.project=$PROYECTO" --format '{{.Label "com.docker.compose.service"}} {{.Ports}}' | grep -- '->' | awk '{print $1}' | sort -u | tr '\n' ' ')
   if [ "$publicados" = "frontend " ]; then ok "solo frontend publica puertos"; else falla "servicios con puertos publicados: $publicados"; fi
-  profunda=$(curl -sS "${TLS[@]}" -o /dev/null -w '%{http_code} %{content_type}' "$BASE/devices/3" || true)
+  profunda=$(curl -sS "${TLS[@]}" -o "$DIR/descarte" -w '%{http_code} %{content_type}' "$BASE/devices/3" || true)
   if [[ $profunda == "200 text/html"* ]]; then ok "ruta profunda de Angular → index.html ($profunda)"; else falla "ruta profunda: $profunda"; fi
-  api404=$(curl -sS "${TLS[@]}" -o /dev/null -w '%{http_code} %{content_type}' "$BASE/api/v1/no-existe" || true)
-  if [[ $api404 == 404* && $api404 != *text/html* ]]; then ok "API inexistente → 404 del backend ($api404)"; else falla "API inexistente: $api404"; fi
-  redir=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "http://localhost:$HTTP_PORT/devices" || true)
+  api404=$(curl -sS "${TLS[@]}" -o "$DIR/descarte" -w '%{http_code} %{content_type}' "$BASE/api/v1/no-existe" || true)
+  # Sin token el backend responde 401 (su política por defecto exige sesión) y con token 404; en ambos casos es el
+  # problem+json del backend y no el index.html de Angular.
+  if [[ $api404 =~ ^40[14]\ application/problem\+json ]]; then ok "API inexistente → respuesta del backend, no la PWA ($api404)"; else falla "API inexistente: $api404"; fi
+  redir=$(curl -sS -o "$DIR/descarte" -w '%{http_code} %{redirect_url}' "http://localhost:$HTTP_PORT/devices" || true)
   if [ "$redir" = "301 $BASE/devices" ]; then ok "HTTP solo redirige a HTTPS ($redir)"; else falla "redirección HTTP: $redir"; fi
 }
 
