@@ -1,4 +1,5 @@
-using HomeEnergy.Modules.Devices.Repositories;
+using HomeEnergy.Modules;
+using HomeEnergy.Modules.Audit.Repositories;
 using HomeEnergy.Modules.Telemetry.BusinessLogic;
 using HomeEnergy.Modules.Telemetry.Models;
 using HomeEnergy.Modules.Telemetry.Repositories;
@@ -7,20 +8,19 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace HomeEnergy.UnitTests.Telemetry;
 
-/// <summary>Validación y procesamiento de una muestra (RF-09, RNF-08; CP-03 y CP-04 a nivel de lógica).</summary>
+/// <summary>Validación y procesamiento de una muestra (RF-09, RF-10, RNF-08; CP-03 y CP-04 a nivel de lógica).</summary>
 public sealed class TelemetryServiceTests
 {
     private static readonly DateTime Ahora = new(2026, 12, 7, 18, 0, 1, DateTimeKind.Utc);
 
     private readonly FakeMedicionRepository _mediciones = new();
-    private readonly FakeDispositivoContextoRepository _dispositivos = new();
+    private readonly FakeBitacora _bitacora = new();
     private readonly FakeConsumoNotifier _notifier = new();
     private readonly TelemetryService _service;
 
     public TelemetryServiceTests()
     {
-        _dispositivos.Agregar(new DispositivoContexto(DispositivoId: 7, HogarId: 1, Activo: true));
-        _service = new TelemetryService(_mediciones, _dispositivos, _notifier,
+        _service = new TelemetryService(_mediciones, _bitacora, _notifier,
             new FakeTimeProvider(new DateTimeOffset(Ahora)), NullLogger<TelemetryService>.Instance);
     }
 
@@ -33,19 +33,22 @@ public sealed class TelemetryServiceTests
         _service.ProcesarAsync(topicHogar, topicDispositivo, m, CancellationToken.None);
 
     [Fact]
-    public async Task Procesar_muestra_valida_inserta_y_notifica_una_vez()
+    public async Task Procesar_muestra_valida_registra_y_notifica_con_el_consumo_de_hoy()
     {
+        _mediciones.Siguiente = new RegistroMedicion("INSERTADA", null, 42, Integrada: true, ConsumoHoyKWh: 0.25m, CambioAActivo: false);
         var m = Muestra(482.5m);
 
         var r = await Procesar(m);
 
-        Assert.IsType<ResultadoMedicion.Aceptada>(r);
-        var guardada = Assert.Single(_mediciones.Insertadas);
+        var aceptada = Assert.IsType<ResultadoMedicion.Aceptada>(r);
+        Assert.Equal(42, aceptada.MedicionId);
+        var guardada = Assert.Single(_mediciones.Registradas);
         Assert.Equal(m.MensajeId, guardada.Mensaje.MensajeId);
         Assert.Equal(Ahora, guardada.RecibidoUtc);
         var (hogarId, evento) = Assert.Single(_notifier.Eventos);
         Assert.Equal(1, hogarId);
-        Assert.Equal(new ConsumoActualizadoEvento(7, 482.5m, m.InstanteUtc, "normal"), evento);
+        Assert.Equal(new ConsumoActualizadoEvento(7, 482.5m, 0.25m, m.InstanteUtc, "normal"), evento);
+        Assert.Empty(_bitacora.Eventos);
     }
 
     [Fact]
@@ -56,30 +59,45 @@ public sealed class TelemetryServiceTests
         var r = await Procesar(m);
 
         Assert.IsType<ResultadoMedicion.Aceptada>(r);
-        Assert.Single(_mediciones.Insertadas);
+        Assert.Single(_mediciones.Registradas);
         Assert.Empty(_notifier.Eventos);
     }
 
     [Fact]
     public async Task Procesar_duplicada_no_notifica()
     {
-        var m = Muestra();
-        await Procesar(m);
+        _mediciones.Siguiente = new RegistroMedicion("DUPLICADA", null, null, false, 0m, false);
 
-        var r = await Procesar(m);
+        var r = await Procesar(Muestra());
 
         Assert.IsType<ResultadoMedicion.Duplicada>(r);
-        Assert.Single(_notifier.Eventos);
+        Assert.Empty(_notifier.Eventos);
     }
 
     [Fact]
-    public async Task Procesar_potencia_negativa_se_descarta_sin_insertar()
+    public async Task CP04_rechazo_del_SP_se_descarta_y_queda_en_la_bitacora()
+    {
+        _mediciones.Siguiente = new RegistroMedicion("RECHAZADA", "el dispositivo no pertenece al hogar indicado", null, false, 0m, false);
+
+        var r = await Procesar(Muestra());
+
+        var d = Assert.IsType<ResultadoMedicion.Descartada>(r);
+        Assert.Contains("hogar", d.Motivo);
+        Assert.Empty(_notifier.Eventos);
+        var e = Assert.Single(_bitacora.Eventos);
+        Assert.Equal(("MEDICION_DESCARTADA", "mqtt"), (e.Evento, e.Origen));
+        Assert.Contains("hogar", e.Detalle);
+    }
+
+    [Fact]
+    public async Task CP04_potencia_negativa_se_descarta_sin_registrar_y_queda_en_la_bitacora()
     {
         var r = await Procesar(Muestra(potenciaW: -1m));
 
         Assert.IsType<ResultadoMedicion.Descartada>(r);
-        Assert.Empty(_mediciones.Insertadas);
+        Assert.Empty(_mediciones.Registradas);
         Assert.Empty(_notifier.Eventos);
+        Assert.Equal("MEDICION_DESCARTADA", Assert.Single(_bitacora.Eventos).Evento);
     }
 
     [Fact]
@@ -88,19 +106,16 @@ public sealed class TelemetryServiceTests
         var r = await Procesar(Muestra(potenciaW: 1_000_000m));
 
         Assert.IsType<ResultadoMedicion.Descartada>(r);
-        Assert.Empty(_mediciones.Insertadas);
+        Assert.Empty(_mediciones.Registradas);
     }
 
     [Fact]
-    public async Task Procesar_dispositivo_de_otro_hogar_se_descarta()
+    public async Task Procesar_potencia_con_mas_de_dos_decimales_se_descarta_sin_redondear()
     {
-        _dispositivos.Agregar(new DispositivoContexto(DispositivoId: 9, HogarId: 2, Activo: true));
+        var r = await Procesar(Muestra(potenciaW: 100.005m));
 
-        var r = await Procesar(Muestra(hogarId: 1, dispositivoId: 9), topicHogar: "1", topicDispositivo: "9");
-
-        var d = Assert.IsType<ResultadoMedicion.Descartada>(r);
-        Assert.Contains("hogar", d.Motivo, StringComparison.OrdinalIgnoreCase);
-        Assert.Empty(_mediciones.Insertadas);
+        Assert.IsType<ResultadoMedicion.Descartada>(r);
+        Assert.Empty(_mediciones.Registradas);
     }
 
     [Theory]
@@ -112,27 +127,7 @@ public sealed class TelemetryServiceTests
         var r = await Procesar(Muestra(), topicHogar, topicDispositivo);
 
         Assert.IsType<ResultadoMedicion.Descartada>(r);
-        Assert.Empty(_mediciones.Insertadas);
-    }
-
-    [Fact]
-    public async Task Procesar_dispositivo_inexistente_se_descarta()
-    {
-        var r = await Procesar(Muestra(dispositivoId: 99), topicDispositivo: "99");
-
-        Assert.IsType<ResultadoMedicion.Descartada>(r);
-        Assert.Empty(_mediciones.Insertadas);
-    }
-
-    [Fact]
-    public async Task Procesar_dispositivo_eliminado_se_descarta()
-    {
-        _dispositivos.Agregar(new DispositivoContexto(DispositivoId: 7, HogarId: 1, Activo: false));
-
-        var r = await Procesar(Muestra());
-
-        Assert.IsType<ResultadoMedicion.Descartada>(r);
-        Assert.Empty(_mediciones.Insertadas);
+        Assert.Empty(_mediciones.Registradas);
     }
 
     [Fact]
@@ -141,7 +136,7 @@ public sealed class TelemetryServiceTests
         var r = await Procesar(Muestra(schemaVersion: 2));
 
         Assert.IsType<ResultadoMedicion.Descartada>(r);
-        Assert.Empty(_mediciones.Insertadas);
+        Assert.Empty(_mediciones.Registradas);
     }
 
     [Fact]
@@ -150,30 +145,32 @@ public sealed class TelemetryServiceTests
         var r = await Procesar(Muestra(mensajeId: Guid.Empty));
 
         Assert.IsType<ResultadoMedicion.Descartada>(r);
-        Assert.Empty(_mediciones.Insertadas);
+        Assert.Empty(_mediciones.Registradas);
     }
 
     private sealed class FakeMedicionRepository : IMedicionRepository
     {
-        public List<(MedicionMensaje Mensaje, DateTime RecibidoUtc)> Insertadas { get; } = [];
+        public RegistroMedicion Siguiente { get; set; } = new("INSERTADA", null, 1, true, 0m, false);
+        public List<(MedicionMensaje Mensaje, DateTime RecibidoUtc)> Registradas { get; } = [];
 
-        public Task<(bool Insertada, long? MedicionId)> InsertarAsync(MedicionMensaje m, DateTime recibidoUtc, CancellationToken cancellationToken)
+        public Task<RegistroMedicion> RegistrarAsync(MedicionMensaje m, DateTime recibidoUtc, CancellationToken cancellationToken)
         {
-            if (Insertadas.Any(i => i.Mensaje.MensajeId == m.MensajeId))
-                return Task.FromResult<(bool, long?)>((false, null));
-            Insertadas.Add((m, recibidoUtc));
-            return Task.FromResult<(bool, long?)>((true, Insertadas.Count));
+            Registradas.Add((m, recibidoUtc));
+            return Task.FromResult(Siguiente);
         }
     }
 
-    private sealed class FakeDispositivoContextoRepository : IDispositivoContextoRepository
+    private sealed class FakeBitacora : IBitacoraRepository
     {
-        private readonly Dictionary<int, DispositivoContexto> _porId = [];
+        public List<(string Evento, string Origen, string? Detalle)> Eventos { get; } = [];
 
-        public void Agregar(DispositivoContexto ctx) => _porId[ctx.DispositivoId] = ctx;
+        public Task RegistrarAsync(int? usuarioId, string evento, string origen, string? detalle, CancellationToken ct)
+        {
+            Eventos.Add((evento, origen, detalle));
+            return Task.CompletedTask;
+        }
 
-        public Task<DispositivoContexto?> ObtenerAsync(int dispositivoId, CancellationToken cancellationToken) =>
-            Task.FromResult(_porId.GetValueOrDefault(dispositivoId));
+        public Task<Pagina<EventoBitacora>> ListarAsync(int page, int pageSize, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class FakeConsumoNotifier : IConsumoNotifier

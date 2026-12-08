@@ -36,7 +36,6 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ISqlConnectionFactory>(new SqlConnectionFactory(connectionString));
 builder.Services.AddSingleton<ISaludRepository, SaludRepository>();
 builder.Services.AddScoped<IMedicionRepository, MedicionRepository>();
-builder.Services.AddScoped<IDispositivoContextoRepository, DispositivoContextoRepository>();
 builder.Services.AddScoped<ITelemetryService, TelemetryService>();
 builder.Services.AddSingleton<IConsumoNotifier, SignalRConsumoNotifier>();
 builder.Services.AddScoped<IBitacoraRepository, BitacoraRepository>();

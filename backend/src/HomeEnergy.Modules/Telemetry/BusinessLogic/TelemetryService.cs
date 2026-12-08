@@ -1,5 +1,5 @@
 using System.Globalization;
-using HomeEnergy.Modules.Devices.Repositories;
+using HomeEnergy.Modules.Audit.Repositories;
 using HomeEnergy.Modules.Telemetry.Models;
 using HomeEnergy.Modules.Telemetry.Repositories;
 using Microsoft.Extensions.Logging;
@@ -7,12 +7,13 @@ using Microsoft.Extensions.Logging;
 namespace HomeEnergy.Modules.Telemetry.BusinessLogic;
 
 /// <summary>
-/// Recepción y procesamiento de mediciones (RF-09): estructura, pertenencia del dispositivo al hogar, potencia no
-/// negativa y descarte de duplicados por mensajeId. El evento a la PWA se emite después de persistir (XVI-B).
+/// Recepción y procesamiento de mediciones (RF-09, RF-10). Aquí se valida la estructura del mensaje; la pertenencia,
+/// el contexto, la revisión, la deduplicación y la integración energética las resuelve el SP en una transacción. Los
+/// descartes quedan en la bitácora (CP-04) y el evento a la PWA se emite después de persistir (XVI-B).
 /// </summary>
 public sealed class TelemetryService(
     IMedicionRepository mediciones,
-    IDispositivoContextoRepository dispositivos,
+    IBitacoraRepository bitacora,
     IConsumoNotifier notifier,
     TimeProvider timeProvider,
     ILogger<TelemetryService> logger) : ITelemetryService
@@ -25,43 +26,39 @@ public sealed class TelemetryService(
         string topicHogarId, string topicDispositivoId, MedicionMensaje mensaje, CancellationToken cancellationToken)
     {
         var motivo = ValidarEstructura(topicHogarId, topicDispositivoId, mensaje);
-        if (motivo is null)
-        {
-            var ctx = await dispositivos.ObtenerAsync(mensaje.DispositivoId, cancellationToken);
-            motivo = ctx switch
-            {
-                null => "dispositivo inexistente",
-                { Activo: false } => "dispositivo eliminado",
-                _ when ctx.HogarId != mensaje.HogarId => "el dispositivo no pertenece al hogar indicado",
-                _ => null,
-            };
-        }
-
         if (motivo is not null)
-        {
-            logger.LogWarning("Medición {MensajeId} descartada: {Motivo}", mensaje.MensajeId, motivo);
-            return new ResultadoMedicion.Descartada(motivo);
-        }
+            return await DescartarAsync(mensaje, motivo, cancellationToken);
 
         var recibidoUtc = timeProvider.GetUtcNow().UtcDateTime;
-        var (insertada, medicionId) = await mediciones.InsertarAsync(mensaje, recibidoUtc, cancellationToken);
-        if (!insertada)
+        var registro = await mediciones.RegistrarAsync(mensaje, recibidoUtc, cancellationToken);
+        switch (registro.Resultado)
         {
-            logger.LogInformation("Medición {MensajeId} duplicada: se ignora", mensaje.MensajeId);
-            return new ResultadoMedicion.Duplicada();
+            case "DUPLICADA":
+                logger.LogInformation("Medición {MensajeId} duplicada: se ignora", mensaje.MensajeId);
+                return new ResultadoMedicion.Duplicada();
+            case "RECHAZADA":
+                return await DescartarAsync(mensaje, registro.Motivo ?? "rechazada", cancellationToken);
         }
 
-        // Las muestras de una sesión de simulación no deben mezclarse con el consumo normal del hogar. Hasta que
-        // el incremento 2 agregue los grupos de simulación, se guardan pero no se notifican.
-        if (mensaje.SesionSimulacionId is not null)
-            return new ResultadoMedicion.Aceptada(medicionId!.Value);
-
-        await notifier.ConsumoActualizadoAsync(
-            mensaje.HogarId,
-            new ConsumoActualizadoEvento(mensaje.DispositivoId, mensaje.PotenciaW, mensaje.InstanteUtc, ContextoNormal),
-            cancellationToken);
-        return new ResultadoMedicion.Aceptada(medicionId!.Value);
+        // Las muestras de una demostración van al grupo de su sesión (tarea 6), nunca al consumo normal del hogar.
+        if (mensaje.SesionSimulacionId is null)
+            await notifier.ConsumoActualizadoAsync(
+                mensaje.HogarId,
+                new ConsumoActualizadoEvento(mensaje.DispositivoId, mensaje.PotenciaW, registro.ConsumoHoyKWh, mensaje.InstanteUtc, ContextoNormal),
+                cancellationToken);
+        return new ResultadoMedicion.Aceptada(registro.MedicionId!.Value);
     }
+
+    private async Task<ResultadoMedicion> DescartarAsync(MedicionMensaje mensaje, string motivo, CancellationToken ct)
+    {
+        logger.LogWarning("Medición {MensajeId} descartada: {Motivo}", mensaje.MensajeId, motivo);
+        // Sin datos personales: identificadores técnicos y el motivo.
+        await bitacora.RegistrarAsync(null, "MEDICION_DESCARTADA", "mqtt",
+            Recortar($"DispositivoId={mensaje.DispositivoId} MensajeId={mensaje.MensajeId} Motivo={motivo}"), ct);
+        return new ResultadoMedicion.Descartada(motivo);
+    }
+
+    private static string Recortar(string texto) => texto.Length <= 400 ? texto : texto[..400];
 
     private static string? ValidarEstructura(string topicHogarId, string topicDispositivoId, MedicionMensaje m)
     {
@@ -72,6 +69,9 @@ public sealed class TelemetryService(
             return "el tópico no coincide con el hogar o el dispositivo del mensaje";
         if (m.PotenciaW < 0) return "potencia negativa";
         if (m.PotenciaW > PotenciaMaximaW) return "potencia fuera de rango";
+        // La base guarda W con dos decimales: una potencia más precisa no se redondea en silencio.
+        if (decimal.Round(m.PotenciaW, 2) != m.PotenciaW) return "potencia con más de dos decimales";
+        if (m.Revision < 1) return "revisión inválida";
         return null;
     }
 }

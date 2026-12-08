@@ -149,7 +149,7 @@ public sealed class DevicesStoredProceduresTests(SqlServerFixture sql)
         Assert.Equal("NO_ENCONTRADO", segunda.Resultado);
         Assert.Empty(await c.QueryAsync<int>("devices.PRC_DISPOSITIVO_LIST", new { HogarId = hogar }, commandType: CommandType.StoredProcedure));
         Assert.Equal(1, await c.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM telemetry.Medicion"));
-        Assert.False((await c.QuerySingleAsync<(int, int, bool Activo)>("devices.PRC_DISPOSITIVO_GET_CONTEXTO", new { d.DispositivoId }, commandType: CommandType.StoredProcedure)).Activo);
+        Assert.NotNull(await c.ExecuteScalarAsync<DateTime?>("SELECT EliminadoUtc FROM devices.Dispositivo WHERE DispositivoId = @id", new { id = d.DispositivoId }));
     }
 
     [Fact]

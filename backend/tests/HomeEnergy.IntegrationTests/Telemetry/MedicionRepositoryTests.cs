@@ -1,6 +1,5 @@
 using Dapper;
 using HomeEnergy.DataAccess;
-using HomeEnergy.Modules.Devices.Repositories;
 using HomeEnergy.Modules.Telemetry.Models;
 using HomeEnergy.Modules.Telemetry.Repositories;
 using Microsoft.Data.SqlClient;
@@ -16,19 +15,20 @@ public sealed class MedicionRepositoryTests(SqlServerFixture sql)
             PotenciaW: potenciaW, EnviadoUtc: new DateTime(2026, 12, 7, 18, 0, 0, 300, DateTimeKind.Utc));
 
     [Fact]
-    public async Task InsertarAsync_guarda_W_e_instantes_UTC_y_detecta_duplicado()
+    public async Task RegistrarAsync_guarda_W_e_instantes_UTC_y_detecta_duplicado()
     {
         var cs = await MigratedDatabase.CreateAsync(sql, withDevSeed: true);
         var repo = new MedicionRepository(new SqlConnectionFactory(cs));
         var id = Guid.NewGuid();
         var recibido = new DateTime(2026, 12, 7, 18, 0, 1, DateTimeKind.Utc);
 
-        var primera = await repo.InsertarAsync(Muestra(id, 482.37m), recibido, CancellationToken.None);
-        var segunda = await repo.InsertarAsync(Muestra(id, 482.37m), recibido, CancellationToken.None);
+        var primera = await repo.RegistrarAsync(Muestra(id, 482.37m), recibido, CancellationToken.None);
+        var segunda = await repo.RegistrarAsync(Muestra(id, 482.37m), recibido, CancellationToken.None);
 
-        Assert.True(primera.Insertada);
+        Assert.Equal("INSERTADA", primera.Resultado);
         Assert.NotNull(primera.MedicionId);
-        Assert.Equal((false, (long?)null), segunda);
+        Assert.Equal("DUPLICADA", segunda.Resultado);
+        Assert.Null(segunda.MedicionId);
         await using var conn = new SqlConnection(cs);
         var fila = await conn.QuerySingleAsync<(decimal PotenciaW, DateTime InstanteUtc, DateTime RecibidoUtc)>(
             "SELECT PotenciaW, InstanteUtc, RecibidoUtc FROM telemetry.Medicion WHERE MensajeId = @id", new { id });
@@ -38,14 +38,14 @@ public sealed class MedicionRepositoryTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task InsertarAsync_conserva_los_milisegundos_exactos_datetime2()
+    public async Task RegistrarAsync_conserva_los_milisegundos_exactos_datetime2()
     {
         var cs = await MigratedDatabase.CreateAsync(sql, withDevSeed: true);
         var repo = new MedicionRepository(new SqlConnectionFactory(cs));
         var id = Guid.NewGuid();
         var instante = new DateTime(2026, 12, 7, 18, 0, 0, 121, DateTimeKind.Utc);
 
-        await repo.InsertarAsync(Muestra(id) with { InstanteUtc = instante }, instante.AddMilliseconds(1), CancellationToken.None);
+        await repo.RegistrarAsync(Muestra(id) with { InstanteUtc = instante }, instante.AddMilliseconds(1), CancellationToken.None);
 
         await using var conn = new SqlConnection(cs);
         var fila = await conn.QuerySingleAsync<(DateTime InstanteUtc, DateTime RecibidoUtc)>(
@@ -54,27 +54,17 @@ public sealed class MedicionRepositoryTests(SqlServerFixture sql)
     }
 
     [Fact]
-    public async Task InsertarAsync_actualiza_la_ultima_lectura_normal_sin_retroceder_ni_contar_simulaciones()
+    public async Task RegistrarAsync_actualiza_la_ultima_lectura_normal_sin_retroceder_ni_aceptar_sesiones_inexistentes()
     {
         var cs = await MigratedDatabase.CreateAsync(sql, withDevSeed: true);
         var repo = new MedicionRepository(new SqlConnectionFactory(cs));
         var t1 = new DateTime(2026, 12, 7, 18, 0, 5, DateTimeKind.Utc);
 
-        await repo.InsertarAsync(Muestra(Guid.NewGuid()) with { InstanteUtc = t1 }, t1, CancellationToken.None);
-        await repo.InsertarAsync(Muestra(Guid.NewGuid()) with { InstanteUtc = t1.AddSeconds(-5) }, t1, CancellationToken.None);
-        await repo.InsertarAsync(Muestra(Guid.NewGuid()) with { InstanteUtc = t1.AddHours(1), SesionSimulacionId = Guid.NewGuid() }, t1, CancellationToken.None);
+        await repo.RegistrarAsync(Muestra(Guid.NewGuid()) with { InstanteUtc = t1 }, t1, CancellationToken.None);
+        await repo.RegistrarAsync(Muestra(Guid.NewGuid()) with { InstanteUtc = t1.AddSeconds(-5) }, t1, CancellationToken.None);
+        await repo.RegistrarAsync(Muestra(Guid.NewGuid()) with { InstanteUtc = t1.AddHours(1), SesionSimulacionId = Guid.NewGuid() }, t1, CancellationToken.None);
 
         await using var conn = new SqlConnection(cs);
         Assert.Equal(new DateTime(2026, 12, 7, 18, 0, 5), await conn.ExecuteScalarAsync<DateTime>("SELECT UltimaLecturaUtc FROM devices.Dispositivo WHERE DispositivoId = 1"));
-    }
-
-    [Fact]
-    public async Task ObtenerAsync_devuelve_contexto_del_dispositivo_o_null()
-    {
-        var cs = await MigratedDatabase.CreateAsync(sql, withDevSeed: true);
-        var repo = new DispositivoContextoRepository(new SqlConnectionFactory(cs));
-
-        Assert.Equal(new DispositivoContexto(1, 1, true), await repo.ObtenerAsync(1, CancellationToken.None));
-        Assert.Null(await repo.ObtenerAsync(404, CancellationToken.None));
     }
 }

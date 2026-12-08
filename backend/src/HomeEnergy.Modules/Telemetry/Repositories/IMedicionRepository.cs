@@ -4,6 +4,6 @@ namespace HomeEnergy.Modules.Telemetry.Repositories;
 
 public interface IMedicionRepository
 {
-    /// <summary>Guarda la muestra; devuelve Insertada = false si el mensajeId ya existía.</summary>
-    Task<(bool Insertada, long? MedicionId)> InsertarAsync(MedicionMensaje mensaje, DateTime recibidoUtc, CancellationToken cancellationToken);
+    /// <summary>Valida, deduplica, guarda e integra la muestra en una sola transacción (telemetry.PRC_MEDICION_REGISTRAR).</summary>
+    Task<RegistroMedicion> RegistrarAsync(MedicionMensaje mensaje, DateTime recibidoUtc, CancellationToken cancellationToken);
 }
