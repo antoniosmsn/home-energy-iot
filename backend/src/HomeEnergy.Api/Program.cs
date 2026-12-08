@@ -6,7 +6,9 @@ using HomeEnergy.DataAccess;
 using HomeEnergy.DataAccess.Migrations;
 using HomeEnergy.Integrations.Mqtt;
 using HomeEnergy.Modules.Audit.Repositories;
+using HomeEnergy.Modules.Devices.BusinessLogic;
 using HomeEnergy.Modules.Devices.Repositories;
+using HomeEnergy.Modules.Households.Repositories;
 using HomeEnergy.Modules.Identity.BusinessLogic;
 using HomeEnergy.Modules.Identity.Models;
 using HomeEnergy.Modules.Identity.Repositories;
@@ -35,6 +37,10 @@ builder.Services.AddScoped<IDispositivoContextoRepository, DispositivoContextoRe
 builder.Services.AddScoped<ITelemetryService, TelemetryService>();
 builder.Services.AddSingleton<IConsumoNotifier, SignalRConsumoNotifier>();
 builder.Services.AddScoped<IBitacoraRepository, BitacoraRepository>();
+builder.Services.AddScoped<IHogarRepository, HogarRepository>();
+builder.Services.AddScoped<IDispositivoRepository, DispositivoRepository>();
+builder.Services.AddScoped<ITipoDispositivoRepository, TipoDispositivoRepository>();
+builder.Services.AddScoped<DevicesService>();
 
 // Identidad: ASP.NET Core Identity con almacenes Dapper y verificador Argon2id (RNF-06); sesiones JWT revocables.
 builder.Services.AddScoped<IIdentityRepository, IdentityRepository>();

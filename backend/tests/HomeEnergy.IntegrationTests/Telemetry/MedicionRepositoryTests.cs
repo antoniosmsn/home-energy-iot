@@ -54,6 +54,21 @@ public sealed class MedicionRepositoryTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task InsertarAsync_actualiza_la_ultima_lectura_normal_sin_retroceder_ni_contar_simulaciones()
+    {
+        var cs = await MigratedDatabase.CreateAsync(sql, withDevSeed: true);
+        var repo = new MedicionRepository(new SqlConnectionFactory(cs));
+        var t1 = new DateTime(2026, 12, 7, 18, 0, 5, DateTimeKind.Utc);
+
+        await repo.InsertarAsync(Muestra(Guid.NewGuid()) with { InstanteUtc = t1 }, t1, CancellationToken.None);
+        await repo.InsertarAsync(Muestra(Guid.NewGuid()) with { InstanteUtc = t1.AddSeconds(-5) }, t1, CancellationToken.None);
+        await repo.InsertarAsync(Muestra(Guid.NewGuid()) with { InstanteUtc = t1.AddHours(1), SesionSimulacionId = Guid.NewGuid() }, t1, CancellationToken.None);
+
+        await using var conn = new SqlConnection(cs);
+        Assert.Equal(new DateTime(2026, 12, 7, 18, 0, 5), await conn.ExecuteScalarAsync<DateTime>("SELECT UltimaLecturaUtc FROM devices.Dispositivo WHERE DispositivoId = 1"));
+    }
+
+    [Fact]
     public async Task ObtenerAsync_devuelve_contexto_del_dispositivo_o_null()
     {
         var cs = await MigratedDatabase.CreateAsync(sql, withDevSeed: true);
