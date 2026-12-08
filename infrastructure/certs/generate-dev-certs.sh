@@ -1,27 +1,38 @@
 #!/usr/bin/env bash
-# Genera una CA local y el certificado del broker para desarrollo.
+# Genera una CA local, el certificado del broker y el de Nginx (HTTPS de la PWA) para el despliegue local.
 # Salida en infrastructure/certs/out/ (ignorada por git). Uso: generate-dev-certs.sh [--force]
+# Sin --force conserva lo existente y solo crea lo que falte (p. ej. web.crt en una instalación anterior).
 set -euo pipefail
 cd "$(dirname "$0")"
 export MSYS_NO_PATHCONV=1   # Git Bash: no convertir "/CN=..." en rutas de Windows
 OUT=out
-if [ -f "$OUT/ca.crt" ] && [ -f "$OUT/server.crt" ] && [ "${1:-}" != "--force" ]; then
-  echo "Certificados ya existen en $OUT (use --force para regenerar)"; exit 0
-fi
+if [ "${1:-}" = "--force" ]; then rm -f "$OUT"/*.crt "$OUT"/*.key "$OUT"/*.srl; fi
 mkdir -p "$OUT"
-openssl req -x509 -newkey rsa:3072 -sha256 -days 3650 -nodes \
-  -keyout "$OUT/ca.key" -out "$OUT/ca.crt" -subj "/CN=home-energy-iot Dev CA" \
-  -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
-openssl req -newkey rsa:2048 -sha256 -nodes \
-  -keyout "$OUT/server.key" -out "$OUT/server.csr" -subj "/CN=mqtt"
-cat > "$OUT/server.ext" <<EXT
+
+if [ ! -f "$OUT/ca.crt" ]; then
+  openssl req -x509 -newkey rsa:3072 -sha256 -days 3650 -nodes \
+    -keyout "$OUT/ca.key" -out "$OUT/ca.crt" -subj "/CN=home-energy-iot Dev CA" \
+    -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
+fi
+
+# emitir <nombre> <CN> <SAN>: certificado de servidor con clave propia, firmado por la CA local.
+emitir() {
+  local nombre=$1 cn=$2 san=$3
+  [ -f "$OUT/$nombre.crt" ] && return 0
+  openssl req -newkey rsa:2048 -sha256 -nodes -keyout "$OUT/$nombre.key" -out "$OUT/$nombre.csr" -subj "/CN=$cn"
+  cat > "$OUT/$nombre.ext" <<EXT
 basicConstraints=CA:FALSE
 keyUsage=critical,digitalSignature,keyEncipherment
 extendedKeyUsage=serverAuth
-subjectAltName=DNS:localhost,DNS:mqtt,IP:127.0.0.1
+subjectAltName=$san
 EXT
-openssl x509 -req -in "$OUT/server.csr" -CA "$OUT/ca.crt" -CAkey "$OUT/ca.key" -CAcreateserial \
-  -days 825 -sha256 -extfile "$OUT/server.ext" -out "$OUT/server.crt"
-rm -f "$OUT/server.csr" "$OUT/server.ext"
-chmod 644 "$OUT"/*.crt "$OUT"/server.key
-echo "Certificados generados en infrastructure/certs/$OUT"
+  openssl x509 -req -in "$OUT/$nombre.csr" -CA "$OUT/ca.crt" -CAkey "$OUT/ca.key" -CAcreateserial \
+    -days 825 -sha256 -extfile "$OUT/$nombre.ext" -out "$OUT/$nombre.crt"
+  rm -f "$OUT/$nombre.csr" "$OUT/$nombre.ext"
+}
+emitir server mqtt "DNS:localhost,DNS:mqtt,IP:127.0.0.1"   # broker Mosquitto
+emitir web localhost "DNS:localhost,IP:127.0.0.1"          # Nginx (https://localhost)
+
+# Los contenedores leen las claves con usuarios no root; la clave de la CA nunca se monta en un contenedor.
+chmod 644 "$OUT"/*.crt "$OUT"/server.key "$OUT"/web.key
+echo "Certificados en infrastructure/certs/$OUT"

@@ -1,0 +1,22 @@
+# Contexto de build de las imágenes (raíz del repositorio): solo fuentes.
+.git
+.env
+.env.*
+!.env.example
+.superpowers
+.mailbox
+.vs
+.idea
+**/bin
+**/obj
+**/TestResults
+**/node_modules
+**/.angular
+**/dist
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/*.egg-info
+infrastructure/certs/out
+tests
+docs
