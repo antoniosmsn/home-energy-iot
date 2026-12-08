@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "home-energy-sim"
+version = "0.0.1"
+description = "Simulador de dispositivos eléctricos del hogar (publica telemetría MQTT v1)"
+requires-python = ">=3.12,<3.13"
+dependencies = ["paho-mqtt>=2,<3"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "jsonschema>=4.23"]
+
+[project.scripts]
+home-energy-sim = "home_energy_sim.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
