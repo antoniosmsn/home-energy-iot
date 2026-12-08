@@ -99,7 +99,9 @@ services:
       - ./infrastructure/certs/out/server.key:/mosquitto/certs/server.key:ro
       - mqttdata:/mosquitto/data
     healthcheck:
-      test: ["CMD-SHELL", "nc -z 127.0.0.1 8883"]
+      # Puerto 8883 (0x22B3) en escucha (estado 0A) según el kernel, sin conectarse: una conexión de prueba que no
+      # completa TLS deja «unexpected eof» y «Protocol error» en el registro de Mosquitto cada 10 s.
+      test: ["CMD-SHELL", "grep -qE ':22B3 [0-9A-F]+:[0-9A-F]{4} 0A' /proc/net/tcp /proc/net/tcp6"]
       interval: 10s
       timeout: 5s
       retries: 12
