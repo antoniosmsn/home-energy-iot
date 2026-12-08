@@ -5,9 +5,12 @@ tiempo medio entre fallos (MTBF) de al menos ocho horas, un tiempo medio de recu
 minuto y una disponibilidad mínima del 99 %. Se registra un fallo cuando no se persiste ninguna muestra válida
 durante 15 segundos, sin contar las desconexiones provocadas durante las pruebas, como la de CP-05.
 
-**Estado.** Procedimiento y script de medición listos. La ejecución de 24 h no se hizo en el incremento 2: requiere
-un equipo dedicado durante un día completo. Queda pendiente para el cierre (v1.0), y hasta entonces RNF-14 figura
-como `parcial` en la [matriz de trazabilidad](../trazabilidad.md).
+**Estado (v1.0).** El procedimiento y el script de medición están listos, pero la ejecución de 24 h **no se ha
+hecho**: requiere un equipo dedicado durante un día completo y no se realizó ni en el incremento 2 ni en el cierre.
+Por eso RNF-14 sigue como `parcial` en la [matriz de trazabilidad](../trazabilidad.md) y no se declara cumplido. Desde
+v1.0 la ejecución también puede hacerse sobre el despliegue de Docker Compose (`docker compose up -d --wait`). En
+ese caso, el comando de medición se ejecuta con `docker compose exec -T sqlserver` en lugar de `docker exec -i
+home-energy-dev-sqlserver-1`, y la base es la `SQL_DATABASE` del `.env`.
 
 ## Definiciones operativas
 

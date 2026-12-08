@@ -22,7 +22,7 @@ aplicación. El paper es la especificación; cada desviación o vacío está en
 | Simulador | Python 3.12, asyncio, Paho MQTT | `simulator/` |
 | Mensajería | Eclipse Mosquitto (MQTT 5, TLS, ACL) | `infrastructure/mosquitto/` |
 
-## Qué hace (v0.3)
+## Qué hace (v1.0)
 
 - **Cuenta y equipos (v0.1):** registro con aviso de privacidad, inicio de sesión, recuperación de contraseña,
   alta, edición y baja de equipos, y panel de administración del catálogo y las cuentas.
@@ -34,7 +34,8 @@ aplicación. El paper es la especificación; cada desviación o vacío está en
   - *Consumo:* el historial diario y mensual con un gráfico accesible y la comparación entre equipos.
   - *Detalle del equipo:* el escenario de simulación (normal, elevado o desconectado).
 - **Sin conexión (v0.2):** la PWA muestra la última copia guardada de la cuenta y la marca como tal; al volver la
-  conexión la sustituye (H-022).
+  conexión la sustituye (H-022). Si se reabre sin red, `/login` ofrece ver esa copia en modo de solo lectura, sin
+  sesión ni acciones (v1.0, H-032).
 - **Simulación acelerada (v0.2):** demostraciones de hasta seis equipos a 1×, 60×, 360× o 1440× (RF-35), con un
   reloj virtual y datos aislados del consumo normal (H-020).
 - **Decisiones y control (v0.3):**
@@ -47,6 +48,32 @@ aplicación. El paper es la especificación; cada desviación o vacío está en
     la persona confirme el encendido, e historial de órdenes. Los equipos protegidos nunca se apagan a distancia.
   - *Demostraciones:* alertas, órdenes y horarios usan el reloj virtual de la sesión sin tocar el contexto normal
     (H-029).
+- **Despliegue (v1.0):** Docker Compose con los cinco servicios. Nginx sirve la PWA por HTTPS y enruta `/api` y
+  `/hubs` al backend; el simulador, SQL Server y Mosquitto solo se comunican por redes internas. La instalación se
+  verifica desde un clon limpio (CP-24), y calidad medida: cobertura del dominio, OWASP ZAP y Lighthouse ([`docs/calidad.md`](docs/calidad.md)).
+
+## Despliegue con Docker Compose
+
+Levanta la PWA (Nginx), el backend, el simulador, SQL Server y Mosquitto. Solo Nginx publica puertos: 443 para HTTPS
+y 80, que solo redirige a HTTPS.
+
+```bash
+cp .env.example .env                              # cambie las contraseñas y JWT_KEY (SQL_PASSWORD = SQL_SA_PASSWORD)
+bash infrastructure/certs/generate-dev-certs.sh   # CA local y certificados del broker y de Nginx
+docker compose up -d --build --wait
+```
+
+La PWA queda en `https://localhost`. Para que el navegador confíe en ella, importe
+`infrastructure/certs/out/ca.crt` como autoridad de confianza. `HTTPS_PORT` y `HTTP_PORT` del `.env` cambian los
+puertos publicados. Mientras `SQL_USER` sea `sa`, `SQL_PASSWORD` debe coincidir con
+`SQL_SA_PASSWORD`. Fuera de Development, el backend no arranca con la clave JWT ni con la `ADMIN_PASSWORD` de
+ejemplo. Las contraseñas de ejemplo de SQL y MQTT no se rechazan automáticamente, así que también deben cambiarse.
+El administrador inicial se toma de `ADMIN_EMAIL` y `ADMIN_PASSWORD`. Los datos viven en volúmenes con nombre, de modo que
+`docker compose down` sin `-v` los conserva.
+
+Para comprobar la instalación de punta a punta desde un clon limpio, ejecute
+`bash infrastructure/scripts/verify-cp24.sh`. El resultado registrado está en
+[`docs/procedimientos/cp24-instalacion.md`](docs/procedimientos/cp24-instalacion.md).
 
 ## Requisitos
 
@@ -109,7 +136,9 @@ arriba. En Linux o macOS, use `.venv/bin/python` en lugar de `.venv/Scripts/pyth
 | Punta a punta | `cd tests/e2e && npm ci && npx playwright install chromium && npx playwright test` | Infraestructura arriba y `.env` (incluidas las cuentas); arranca backend, PWA y simulador si no están corriendo |
 | Rendimiento (CP-12) | `node tests/load/cp12.mjs` | Infraestructura y backend arriba; ver [`tests/load/README.md`](tests/load/README.md) |
 
-La integración continua (`.github/workflows/ci.yml`) ejecuta las tres primeras en cada push.
+La integración continua (`.github/workflows/ci.yml`) ejecuta las tres primeras en cada push y falla si la cobertura
+de líneas del dominio (`HomeEnergy.Modules/*/BusinessLogic`, unitarias e integración juntas) baja del 80 %
+([`docs/calidad.md`](docs/calidad.md)).
 
 Notas sobre las pruebas punta a punta:
 
@@ -121,7 +150,8 @@ Notas sobre las pruebas punta a punta:
   Playwright.
 - Si el repositorio está en una carpeta sincronizada (OneDrive), `--output <carpeta fuera de la sincronización>`
   evita que Playwright falle al borrar `test-results`.
-- Procedimientos manuales: fiabilidad de 24 h (RNF-14) en
+- Procedimientos: instalación desde un clon limpio (CP-24) en
+  [`docs/procedimientos/cp24-instalacion.md`](docs/procedimientos/cp24-instalacion.md), fiabilidad de 24 h (RNF-14) en
   [`docs/procedimientos/rnf14-fiabilidad-24h.md`](docs/procedimientos/rnf14-fiabilidad-24h.md), y usabilidad,
   compatibilidad y Lighthouse (CP-23) en
   [`docs/procedimientos/cp23-usabilidad-compatibilidad.md`](docs/procedimientos/cp23-usabilidad-compatibilidad.md).

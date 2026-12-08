@@ -44,7 +44,8 @@ sesión antes de resolver la ruta. Lo que interesa comprobar es que Nginx no res
 
 ## Resultado
 
-Ejecución del 8 de diciembre de 2026 sobre el commit `440b6c1`, en Windows 11 con Docker Engine 29.9.3 y Docker
+Última ejecución: 8 de diciembre de 2026, sobre el commit `6d485da` (incluye el modo sin conexión de RNF-12 y la CSP
+endurecida de la fase de calidad), en Windows 11 con Docker Engine 29.9.3 y Docker
 Compose 5.7.1:
 
 ```text
@@ -58,7 +59,7 @@ Compose 5.7.1:
   ✔ ruta profunda de Angular → index.html (200 text/html)
   ✔ API inexistente → respuesta del backend, no la PWA (401 application/problem+json)
   ✔ HTTP solo redirige a HTTPS (301 https://localhost:8443/devices)
-ok: cuenta, equipo 1 con lectura 2026-12-08T17:37:07.339Z y WebSocket del hub
+ok: cuenta, equipo 1 con lectura 2026-12-08T18:01:53.093Z y WebSocket del hub
 5. docker compose down (sin -v) y up: los volúmenes se conservan
 4. Comprobaciones (tras reiniciar)
   (las mismas siete comprobaciones, todas ✔)
@@ -69,9 +70,10 @@ CP-24 aprobado
 ```
 
 La primera medición llegó dentro del límite de 30 s, que el script controla esperando como máximo ese tiempo.
-**Resultado: aprobado.** Las dos ejecuciones anteriores del mismo día fallaron por defectos del script y no del despliegue: la
-revocación con Schannel y el uso de `-o /dev/null` con el `curl` nativo de Windows. Ambos se corrigieron antes de
-esta ejecución.
+**Resultado: aprobado.** El caso ya había aprobado sobre `440b6c1`; se repitió sobre `6d485da` porque los cambios
+posteriores tocan la PWA y Nginx. Las dos primeras ejecuciones del día fallaron por defectos del script, no del
+despliegue: la consulta de revocación con Schannel y el uso de `-o /dev/null` con el `curl` nativo de Windows. Ambos
+se corrigieron antes de las ejecuciones aprobadas.
 
 **Límites.** La prueba corre en un solo equipo con certificados de la CA de desarrollo. Antes de un despliegue real
 habría que emitir certificados de una CA reconocida y repetir el caso en el servidor de destino.
