@@ -79,7 +79,7 @@ comprobar() {
   # HSTS según HSTS_MAX_AGE del .env: en localhost se deja en 0 para no forzar HTTPS en otros puertos del mismo host
   # (p. ej. el servidor de desarrollo de la PWA en http://localhost:4200).
   hsts_esperado=$(grep -E '^HSTS_MAX_AGE=' .env | cut -d= -f2 || true)
-  hsts=$(curl -sS "${TLS[@]}" -o "$DIR/descarte" -D - "$BASE/login" | tr -d '' | grep -i '^strict-transport-security:' | cut -d' ' -f2- || true)
+  hsts=$(curl -sS "${TLS[@]}" -o "$DIR/descarte" -D - "$BASE/login" | tr -d '\r' | grep -i '^strict-transport-security:' | cut -d' ' -f2- || true)
   if [ -n "$hsts_esperado" ] && [ "$hsts" = "max-age=$hsts_esperado" ]; then ok "HSTS según el .env ($hsts)"; else falla "HSTS: «$hsts», esperado max-age=${hsts_esperado:-?}"; fi
   redir=$(curl -sS -o "$DIR/descarte" -w '%{http_code} %{redirect_url}' "http://localhost:$HTTP_PORT/devices" || true)
   if [ "$redir" = "301 $BASE/devices" ]; then ok "HTTP solo redirige a HTTPS ($redir)"; else falla "redirección HTTP: $redir"; fi
