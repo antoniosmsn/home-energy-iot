@@ -22,7 +22,7 @@ aplicación. El paper es la especificación; cada desviación o vacío está en
 | Simulador | Python 3.12, asyncio, Paho MQTT | `simulator/` |
 | Mensajería | Eclipse Mosquitto (MQTT 5, TLS, ACL) | `infrastructure/mosquitto/` |
 
-## Qué hace (v0.2)
+## Qué hace (v0.3)
 
 - **Cuenta y equipos (v0.1):** registro con aviso de privacidad, inicio de sesión, recuperación de contraseña,
   alta, edición y baja de equipos, y panel de administración del catálogo y las cuentas.
@@ -37,6 +37,16 @@ aplicación. El paper es la especificación; cada desviación o vacío está en
   conexión la sustituye (H-022).
 - **Simulación acelerada (v0.2):** demostraciones de hasta seis equipos a 1×, 60×, 360× o 1440× (RF-35), con un
   reloj virtual y datos aislados del consumo normal (H-020).
+- **Decisiones y control (v0.3):**
+  - *Límites y alertas:* límite diario por equipo con el sugerido de la Tabla I; una sola alerta por equipo y día al
+    superarlo, visible en la PWA en 10 s o menos (CP-13), con historial y marca de leída.
+  - *Costo y recomendaciones:* tarifa del proveedor con su fuente, costo aproximado del día y del mes en Inicio, y
+    las tres reglas de ahorro de RF-22 (H-026, H-027).
+  - *Control:* encendido y apagado manual con confirmación del simulador (pendiente, confirmado, rechazado o sin
+    respuesta a los 10 s), horarios semanales (H-028), apagado automático al superar el límite con bloqueo hasta que
+    la persona confirme el encendido, e historial de órdenes. Los equipos protegidos nunca se apagan a distancia.
+  - *Demostraciones:* alertas, órdenes y horarios usan el reloj virtual de la sesión sin tocar el contexto normal
+    (H-029).
 
 ## Requisitos
 
@@ -106,5 +116,12 @@ Notas sobre las pruebas punta a punta:
 - Corren en serie (`workers: 1`) porque comparten el simulador y el broker reales, y la prueba de CP-16 reinicia el
   broker.
 - `SQL_DATABASE=<base>` antes del comando usa otra base que la del `.env`, sin tocar la de desarrollo.
-- La prueba de fiabilidad de 24 h (RNF-14) es manual: ver
-  [`docs/procedimientos/rnf14-fiabilidad-24h.md`](docs/procedimientos/rnf14-fiabilidad-24h.md).
+- Las pruebas del incremento 3 consultan la base con el `sqlcmd` del contenedor (`SQL_SA_PASSWORD` del `.env`) para
+  medir lo que la interfaz no muestra. CP-13 deja sus diez tiempos en `cp13.json`, dentro de la carpeta de salida de
+  Playwright.
+- Si el repositorio está en una carpeta sincronizada (OneDrive), `--output <carpeta fuera de la sincronización>`
+  evita que Playwright falle al borrar `test-results`.
+- Procedimientos manuales: fiabilidad de 24 h (RNF-14) en
+  [`docs/procedimientos/rnf14-fiabilidad-24h.md`](docs/procedimientos/rnf14-fiabilidad-24h.md), y usabilidad,
+  compatibilidad y Lighthouse (CP-23) en
+  [`docs/procedimientos/cp23-usabilidad-compatibilidad.md`](docs/procedimientos/cp23-usabilidad-compatibilidad.md).

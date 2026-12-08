@@ -18,6 +18,13 @@ async function hogarConEquipo(page: Page, nombre = 'Refri de la cocina', tipo = 
   return Number(/\/devices\/(\d+)$/.exec(page.url())![1]);
 }
 
+/** La simulación se abre desde Ajustes (la navegación del hogar tiene Alertas en su lugar desde el incremento 3). */
+async function abrirSimulacion(page: Page): Promise<void> {
+  await page.getByRole('link', { name: /Ajustes/ }).first().click();
+  await page.getByRole('link', { name: 'Abrir simulación' }).click();
+  await expect(page).toHaveURL(/\/simulation$/);
+}
+
 /** «0,00041 kWh» → 0.00041 */
 const kwh = (t: string | null) => Number((t ?? '').replace(/[^\d,]/g, '').replace(',', '.'));
 
@@ -69,7 +76,7 @@ test('una demostración a 1440× muestra la banda y no se mezcla con el consumo 
   test.setTimeout(120_000);
   await hogarConEquipo(page);
 
-  await page.getByRole('link', { name: 'Simulación' }).first().click();
+  await abrirSimulacion(page);
   await page.locator('label', { hasText: 'Refri de la cocina' }).click();
   await page.getByLabel(/1440×/).check();
   await page.getByTestId('iniciar').click();
@@ -95,7 +102,7 @@ test('una demostración a 1440× muestra la banda y no se mezcla con el consumo 
   expect(normal).toBeLessThan(0.01);
   expect(normal).toBeLessThan(demo);
 
-  await page.getByRole('link', { name: 'Simulación' }).first().click();
+  await abrirSimulacion(page);
   await page.getByTestId('detener').click();
   await expect(page.getByTestId('estado-sesion')).toHaveText('Cerrada');
   await expect(banda).toHaveCount(0);
