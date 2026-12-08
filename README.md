@@ -38,7 +38,7 @@ PWA corren directamente para depurarlos con comodidad. Los comandos usan Bash (G
 ### 1. Configuración y certificados (una sola vez)
 
 ```bash
-cp .env.example .env                              # cambie las contraseñas
+cp .env.example .env                              # cambie las contraseñas: las de ejemplo son públicas
 bash infrastructure/certs/generate-dev-certs.sh   # CA local y certificado del broker (infrastructure/certs/out/)
 dotnet dev-certs https --trust                    # certificado HTTPS de desarrollo del backend
 ```
@@ -46,18 +46,20 @@ dotnet dev-certs https --trust                    # certificado HTTPS de desarro
 ### 2. Infraestructura
 
 ```bash
-docker compose -f docker-compose.dev.yml --env-file .env up -d
+docker compose -f docker-compose.dev.yml --env-file .env up -d --wait   # espera a que estén sanos
 bash infrastructure/scripts/verify-dev-infra.sh   # SQL, TLS, autenticación y ACL del broker
 ```
 
-### 3. Aplicación (una terminal por componente)
+### 3. Aplicación (una terminal por componente, cada una desde la raíz del repositorio)
 
 ```bash
 # Backend: crea la base, aplica las migraciones y la semilla del hogar demo; https://localhost:5001
 dotnet run --project backend/src/HomeEnergy.Api --launch-profile https
 
 # Simulador: una muestra del dispositivo demo cada 5 s
-cd simulator && py -3.12 -m venv .venv && .venv/Scripts/python -m pip install -e ".[dev]"
+cd simulator
+py -3.12 -m venv .venv                     # Linux/macOS: python3.12 -m venv .venv
+.venv/Scripts/python -m pip install -e ".[dev]"
 .venv/Scripts/python -m home_energy_sim
 
 # PWA: http://localhost:4200 (proxy de /api y /hubs al backend)

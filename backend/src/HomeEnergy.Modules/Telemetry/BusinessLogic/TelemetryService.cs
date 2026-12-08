@@ -51,6 +51,11 @@ public sealed class TelemetryService(
             return new ResultadoMedicion.Duplicada();
         }
 
+        // Las muestras de una sesión de simulación no deben mezclarse con el consumo normal del hogar. Hasta que
+        // el incremento 2 agregue los grupos de simulación, se guardan pero no se notifican.
+        if (mensaje.SesionSimulacionId is not null)
+            return new ResultadoMedicion.Aceptada(medicionId!.Value);
+
         await notifier.ConsumoActualizadoAsync(
             mensaje.HogarId,
             new ConsumoActualizadoEvento(mensaje.DispositivoId, mensaje.PotenciaW, mensaje.InstanteUtc, ContextoNormal),

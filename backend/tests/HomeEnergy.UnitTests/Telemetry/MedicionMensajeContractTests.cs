@@ -55,4 +55,27 @@ public sealed class MedicionMensajeContractTests
 
         Assert.Null(m!.RecibidoVirtualSec);
     }
+
+    [Theory]
+    [InlineData("instanteUtc", "2026-12-07T18:00:00")]
+    [InlineData("instanteUtc", "2026-12-07T12:00:00-06:00")]
+    [InlineData("enviadoUtc", "2026-12-07T18:00:00")]
+    public void Fecha_que_no_termina_en_Z_se_rechaza(string campo, string valor)
+    {
+        var nodo = System.Text.Json.Nodes.JsonNode.Parse(Ejemplo())!.AsObject();
+        nodo[campo] = valor;
+
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<MedicionMensaje>(nodo.ToJsonString(), MedicionMensaje.JsonOptions));
+    }
+
+    [Theory]
+    [InlineData("potenciaW", "500")]
+    [InlineData("schemaVersion", "1")]
+    public void Numero_enviado_como_texto_se_rechaza(string campo, string valor)
+    {
+        var nodo = System.Text.Json.Nodes.JsonNode.Parse(Ejemplo())!.AsObject();
+        nodo[campo] = valor;
+
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<MedicionMensaje>(nodo.ToJsonString(), MedicionMensaje.JsonOptions));
+    }
 }

@@ -20,19 +20,28 @@ public sealed record MedicionMensaje(
     double? RecibidoVirtualSec = null)
 {
     /// <summary>
-    /// Opciones de deserialización del contrato: camelCase, fechas normalizadas a UTC y campos requeridos
-    /// obligatorios (solo <c>recibidoVirtualSec</c> es opcional, como en el JSON Schema).
+    /// Opciones de deserialización del contrato: camelCase, números estrictos, fechas UTC con sufijo Z y campos
+    /// requeridos obligatorios (solo <c>recibidoVirtualSec</c> es opcional, como en el JSON Schema).
     /// </summary>
     public static JsonSerializerOptions JsonOptions { get; } = new(JsonSerializerDefaults.Web)
     {
         RespectRequiredConstructorParameters = true,
+        NumberHandling = JsonNumberHandling.Strict,
         Converters = { new UtcDateTimeConverter() },
     };
 
     private sealed class UtcDateTimeConverter : JsonConverter<DateTime>
     {
-        public override DateTime Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-            reader.GetDateTimeOffset().UtcDateTime;
+        /// <summary>El contrato exige UTC con sufijo Z: una fecha sin zona se interpretaría con la hora del servidor.</summary>
+        public override DateTime Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var texto = reader.GetString();
+            if (texto is null || !texto.EndsWith('Z') ||
+                !DateTimeOffset.TryParse(texto, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AssumeUniversal, out var valor))
+                throw new JsonException($"La fecha '{texto}' debe estar en UTC con sufijo Z (ISO 8601).");
+            return valor.UtcDateTime;
+        }
 
         public override void Write(Utf8JsonWriter writer, DateTime value, JsonSerializerOptions options) =>
             writer.WriteStringValue(DateTime.SpecifyKind(value.ToUniversalTime(), DateTimeKind.Utc));

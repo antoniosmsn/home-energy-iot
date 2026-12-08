@@ -38,6 +38,22 @@ public sealed class MedicionRepositoryTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task InsertarAsync_conserva_los_milisegundos_exactos_datetime2()
+    {
+        var cs = await MigratedDatabase.CreateAsync(sql, withDevSeed: true);
+        var repo = new MedicionRepository(new SqlConnectionFactory(cs));
+        var id = Guid.NewGuid();
+        var instante = new DateTime(2026, 12, 7, 18, 0, 0, 121, DateTimeKind.Utc);
+
+        await repo.InsertarAsync(Muestra(id) with { InstanteUtc = instante }, instante.AddMilliseconds(1), CancellationToken.None);
+
+        await using var conn = new SqlConnection(cs);
+        var fila = await conn.QuerySingleAsync<(DateTime InstanteUtc, DateTime RecibidoUtc)>(
+            "SELECT InstanteUtc, RecibidoUtc FROM telemetry.Medicion WHERE MensajeId = @id", new { id });
+        Assert.Equal((121, 122), (fila.InstanteUtc.Millisecond, fila.RecibidoUtc.Millisecond));
+    }
+
+    [Fact]
     public async Task ObtenerAsync_devuelve_contexto_del_dispositivo_o_null()
     {
         var cs = await MigratedDatabase.CreateAsync(sql, withDevSeed: true);

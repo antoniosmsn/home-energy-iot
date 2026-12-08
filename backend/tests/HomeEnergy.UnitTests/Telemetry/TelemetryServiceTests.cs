@@ -49,6 +49,18 @@ public sealed class TelemetryServiceTests
     }
 
     [Fact]
+    public async Task Procesar_muestra_de_una_sesion_de_simulacion_se_guarda_pero_no_va_al_grupo_normal()
+    {
+        var m = Muestra() with { SesionSimulacionId = Guid.NewGuid() };
+
+        var r = await Procesar(m);
+
+        Assert.IsType<ResultadoMedicion.Aceptada>(r);
+        Assert.Single(_mediciones.Insertadas);
+        Assert.Empty(_notifier.Eventos);
+    }
+
+    [Fact]
     public async Task Procesar_duplicada_no_notifica()
     {
         var m = Muestra();

@@ -11,7 +11,7 @@ services:
       MSSQL_SA_PASSWORD: ${SQL_SA_PASSWORD:?definir SQL_SA_PASSWORD en .env}
       TZ: UTC
     ports:
-      - "1433:1433"
+      - "127.0.0.1:1433:1433" # solo este equipo: las claves de ejemplo son públicas
     volumes:
       - sqldata:/var/opt/mssql
     healthcheck:
@@ -31,7 +31,7 @@ services:
       MQTT_SIMULATOR_USER: ${MQTT_SIMULATOR_USER:?}
       MQTT_SIMULATOR_PASSWORD: ${MQTT_SIMULATOR_PASSWORD:?}
     ports:
-      - "8883:8883"
+      - "127.0.0.1:8883:8883"
     volumes:
       - ./infrastructure/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - ./infrastructure/mosquitto/acl:/mosquitto/config/acl:ro
