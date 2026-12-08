@@ -106,7 +106,16 @@ comprobar "tras reiniciar"
 if [ "$(sql "SELECT CONVERT(varchar(23), MAX(AplicadoUtc), 126) FROM dbo.SchemaVersion")" = "$aplicado" ]; then ok "no se reaplicaron migraciones"; else falla "las migraciones cambiaron tras reiniciar"; fi
 
 echo "6. Recrear solo el backend: Nginx vuelve a resolver su dirección sin reiniciar el frontend"
-dc up -d --no-deps --force-recreate --wait --wait-timeout 300 backend >/dev/null 2>&1 || falla "el backend recreado no quedó sano"
+# Docker suele devolverle la misma IP al contenedor recreado; un contenedor temporal ocupa la anterior para que cambie.
+red="${PROYECTO}_web"
+ip_de() { docker inspect -f "{{(index .NetworkSettings.Networks \"$red\").IPAddress}}" "$(dc ps -q backend)"; }
+ip_antes=$(ip_de)
+dc rm -sf backend >/dev/null 2>&1
+docker run -d --rm --name "${PROYECTO}-ocupa-ip" --network "$red" --entrypoint sleep "$(dc images -q frontend | head -1)" 600 >/dev/null
+dc up -d --no-deps --wait --wait-timeout 300 backend >/dev/null 2>&1 || falla "el backend recreado no quedó sano"
+docker rm -f "${PROYECTO}-ocupa-ip" >/dev/null 2>&1 || true
+ip_despues=$(ip_de)
+if [ "$ip_antes" != "$ip_despues" ]; then ok "el backend cambió de IP ($ip_antes → $ip_despues)"; else falla "el backend conservó la IP $ip_antes: la prueba no aplica"; fi
 salud=""
 for _ in $(seq 1 15); do
   salud=$(curl -sS "${TLS[@]}" -o "$DIR/descarte" -w '%{http_code}' "$BASE/api/v1/health" || true)
